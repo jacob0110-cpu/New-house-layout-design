@@ -1,683 +1,1380 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>平面配置 3D 預覽</title>
-<style>
-:root{--bg:#f3efe9;--fg:#2b2620;--panel:rgba(255,255,255,.88);--bd:#d8cfc2;--accent:#c0894f;box-sizing:border-box}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#25221e;--fg:#eee6da;--panel:rgba(45,41,36,.9);--bd:#5a5249}}
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;overflow:hidden}
-#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#hud{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none;z-index:10}
-#top-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
-#t,#info{font-size:13px;background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:6px 11px;backdrop-filter:blur(6px);pointer-events:auto;line-height:1.4}
-#info{font-weight:600;border-color:var(--accent)}
-#rooms{display:flex;flex-wrap:wrap;gap:5px;pointer-events:auto;max-height:24vh;overflow-y:auto}
-#rooms button{padding:5px 10px;font-size:13px;border-radius:16px}
-#bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:5px;justify-content:center;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px));z-index:10;pointer-events:none}
-#bar button,.pan-pad button{pointer-events:auto}
-button{background:var(--panel);color:var(--fg);border:1px solid var(--bd);border-radius:10px;padding:7px 11px;font-size:13.5px;cursor:pointer;backdrop-filter:blur(6px);transition:transform .1s,outline-color .15s}
-button:active{transform:scale(.96)}
-button.on{outline:2px solid var(--accent);font-weight:600}
-
-/* 方向平移迷你控制鈕 */
-.pan-pad{display:inline-flex;align-items:center;gap:3px;background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:2px 4px;backdrop-filter:blur(6px);pointer-events:auto}
-.pan-pad button{border:none;background:transparent;padding:5px 8px;font-size:13px;border-radius:7px;backdrop-filter:none}
-.pan-pad button:hover{background:rgba(192,137,79,.16)}
-
-/* 預覽列印視窗 */
-#printModal{position:fixed;inset:0;background:rgba(20,18,16,.72);backdrop-filter:blur(5px);z-index:50;display:none;overflow-y:auto;padding:20px 12px}
-#printModal.open{display:flex;justify-content:center;align-items:flex-start}
-#printSheet{background:#fff;color:#222;width:100%;max-width:820px;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.35);padding:24px 28px;box-sizing:border-box;margin:auto}
-.ps-head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #2b2620;padding-bottom:10px;margin-bottom:14px;gap:12px;flex-wrap:wrap}
-.ps-title{font-size:20px;font-weight:700;margin:0;color:#1f1b17}
-.ps-meta{font-size:12.5px;color:#555;text-align:right;line-height:1.5}
-.ps-img-wrap{border:1px solid #d5cfc7;border-radius:8px;overflow:hidden;background:#f5f2ed;margin-bottom:14px;text-align:center}
-#printImg{width:100%;max-height:430px;object-fit:contain;display:block;margin:0 auto}
-.ps-summary{background:#faf7f2;border-left:4px solid #c0894f;padding:8px 12px;font-size:13.5px;font-weight:600;margin-bottom:14px;color:#2b2620}
-.ps-table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px}
-.ps-table th,.ps-table td{border:1px solid #dcd6cd;padding:6px 10px;text-align:left}
-.ps-table th{background:#f2ede4;font-weight:600;color:#2b2620}
-.ps-table tr.hl{background:#fff4e4;font-weight:600}
-.ps-note{font-size:11.5px;color:#666;margin:0 0 16px}
-.ps-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #e5dfd6;padding-top:14px}
-.ps-actions button{background:#f5f2ed;color:#222;border:1px solid #ccc4b8;padding:8px 16px;font-size:14px;font-weight:600}
-.ps-actions button.primary{background:#c0894f;color:#fff;border-color:#a8733c}
-
-@media (max-width:640px){
-  #t,#info{font-size:12px;padding:5px 9px}
-  #rooms button{padding:4px 9px;font-size:12px}
-  button{padding:6px 8px;font-size:12px;border-radius:8px}
-  .pan-pad button{padding:4px 7px;font-size:12px}
-  #printSheet{padding:16px}
-  .ps-title{font-size:17px}
-}
-
-@media print{
-  @page{size:A4 portrait;margin:12mm}
-  body{background:#fff !important;overflow:visible !important}
-  #c,#hud,#bar,.ps-actions{display:none !important}
-  #printModal{position:static !important;display:block !important;background:none !important;padding:0 !important;overflow:visible !important}
-  #printSheet{box-shadow:none !important;border-radius:0 !important;max-width:100% !important;padding:0 !important}
-  #printImg{max-height:360px !important}
-}
-</style></head><body>
-<canvas id="c"></canvas>
-<div id="hud">
-  <div id="top-row">
-    <div id="t">拖曳旋轉 ・ 右鍵/雙指平移 ・ 滾輪縮放</div>
-    <div id="info"></div>
-  </div>
-  <div id="rooms"></div>
-</div>
-<div id="bar">
-  <button id="mode">✋ 模式:旋轉</button>
-  <div class="pan-pad" title="畫面平移 (支援方向鍵 / WASD)">
-    <button id="pl" aria-label="向左平移">⬅</button>
-    <button id="pu" aria-label="向上平移">⬆</button>
-    <button id="pd" aria-label="向下平移">⬇</button>
-    <button id="pr" aria-label="向右平移">➡</button>
-  </div>
-  <button id="l">⟲ 左轉</button><button id="r">右轉 ⟳</button>
-  <button id="zi">＋</button><button id="zo">－</button>
-  <button id="auto">自動旋轉</button><button id="wall" class="on">牆體:全高</button>
-  <button id="dimBtn" class="on">📐 尺寸</button>
-  <button id="dn">🌙 夜晚</button><button id="lab" class="on">名稱</button>
-  <button id="eye">👁 人視角</button><button id="top">俯視</button><button id="iso">預設視角</button>
-  <button id="printBtn">🖨 預覽列印</button>
-</div>
-
-<!-- 預覽列印彈窗 -->
-<div id="printModal" role="dialog" aria-modal="true" aria-labelledby="psTitle">
-  <div id="printSheet">
-    <div class="ps-head">
-      <h2 class="ps-title" id="psTitle">平面配置 3D 預覽與尺寸報告</h2>
-      <div class="ps-meta" id="psMeta"></div>
-    </div>
-    <div class="ps-img-wrap">
-      <img id="printImg" alt="3D 平面配置預覽圖">
-    </div>
-    <div class="ps-summary" id="psSummary"></div>
-    <table class="ps-table">
-      <thead>
-        <tr><th>空間區域</th><th>概略面寬 × 深度</th><th>概算面積</th><th>概算坪數</th></tr>
-      </thead>
-      <tbody id="psBody"></tbody>
-    </table>
-    <p class="ps-note">※ 以上尺寸與坪數係依原始平面圖比例尺等比例換算之概略參考值，實際施工與訂製家具仍請以現場雷射丈量為準。</p>
-    <div class="ps-actions">
-      <button id="dlImgBtn">📥 下載圖檔 (PNG)</button>
-      <button id="doPrintBtn" class="primary">🖨 立即列印 / 另存 PDF</button>
-      <button id="closePrintBtn">✕ 關閉預覽</button>
-    </div>
-  </div>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script>
-const S=1/127.5,CX=1137,CY=812,WH=2.45,T=8;
-const cv=document.getElementById('c');
-const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,preserveDrawingBuffer:true});
-R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
-const dark=matchMedia('(prefers-color-scheme:dark)').matches;
-const sc=new THREE.Scene();sc.background=new THREE.Color(dark?0x25221e:0xd8d2c7);
-const cam=new THREE.PerspectiveCamera(40,1,.1,200);
-const ctl=new THREE.OrbitControls(cam,cv);
-ctl.enableDamping=true;ctl.enablePan=true;ctl.screenSpacePanning=true;ctl.panSpeed=1.1;
-ctl.maxPolarAngle=Math.PI/2.03;ctl.minDistance=1.5;ctl.maxDistance=60;
-
-// 鏡頭平滑移動狀態
-let goalPos=null,goalTgt=null;
-function flyTo(pos,tgt,instant=false){
-  if(instant){
-    cam.position.copy(pos);ctl.target.copy(tgt);ctl.update();
-    goalPos=null;goalTgt=null;
-  }else{
-    goalPos=pos.clone();goalTgt=tgt.clone();
-  }
-}
-ctl.addEventListener('start',()=>{goalPos=null;goalTgt=null});
-
-function iso(instant=false){
-  ctl.maxPolarAngle=Math.PI/2.03;
-  flyTo(new THREE.Vector3(0,14,13),new THREE.Vector3(0,0,0),instant);
-}
-iso(true);
-
-const hemi=new THREE.HemisphereLight(0xfff4e6,0x8a7a6a,.5);sc.add(hemi);
-const d=new THREE.DirectionalLight(0xfff0dd,.9);d.position.set(-9,12,6);d.castShadow=true;
-d.shadow.mapSize.set(2048,2048);Object.assign(d.shadow.camera,{left:-14,right:14,top:14,bottom:-14,far:50});d.shadow.bias=-.0005;sc.add(d);
-
-// materials & textures
-const mats={};
-const glass=new THREE.MeshStandardMaterial({color:0x9cc8e0,transparent:true,opacity:.3,roughness:.1});
-const lampShadeMat=new THREE.MeshStandardMaterial({color:0xefe3c8,roughness:.45,emissive:0xffc978,emissiveIntensity:.12});
-const lampBulbMat=new THREE.MeshStandardMaterial({color:0xfff6dc,roughness:.2,emissive:0xffdf9e,emissiveIntensity:.3});
-
-function mat(c,r=.8){if(c==='glass')return glass;if(c&&c.isMaterial)return c;return mats[c+r]||(mats[c+r]=new THREE.MeshStandardMaterial({color:c,roughness:r}))}
-function cvs(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t}
-const TX={
-wood:cvs(256,256,(g,w,h)=>{const n=8,ph=h/n;for(let i=0;i<n;i++){const l=66+Math.random()*8;g.fillStyle=`hsl(33,48%,${l}%)`;const off=Math.random()*w;g.fillRect(0,i*ph,w,ph);
-  g.fillStyle='rgba(120,80,40,.10)';for(let k=0;k<14;k++)g.fillRect(Math.random()*w,i*ph+Math.random()*ph,30+Math.random()*60,1);
-  g.fillStyle='rgba(90,60,30,.5)';g.fillRect(0,i*ph,w,1.5);g.fillRect(off,i*ph,1.5,ph)}}),
-tile:cvs(128,128,(g,w,h)=>{g.fillStyle='#a2a29e';g.fillRect(0,0,w,h);g.strokeStyle='#7d7d79';g.lineWidth=3;g.strokeRect(0,0,w,h);g.strokeRect(w/2,0,0,h);g.strokeRect(0,h/2,w,0)}),
-deck:cvs(128,128,(g,w,h)=>{for(let i=0;i<8;i++){g.fillStyle=`hsl(28,40%,${50+Math.random()*6}%)`;g.fillRect(i*16,0,16,h);g.fillStyle='rgba(60,30,10,.5)';g.fillRect(i*16,0,1.5,h)}}),
-stone:cvs(128,128,(g,w,h)=>{g.fillStyle='#bdb6aa';g.fillRect(0,0,w,h);g.strokeStyle='#9a9387';g.lineWidth=2;g.strokeRect(0,0,w,h);g.strokeRect(w/2,0,0,h)}),
-bt:cvs(128,128,(g,w,h)=>{g.fillStyle='#8f8f8c';g.fillRect(0,0,w,h);g.strokeStyle='#707070';g.lineWidth=3;g.strokeRect(0,0,w,h)})};
-const REP={wood:1.6,tile:.6,deck:1.2,stone:.8,bt:.6};
-function box(x1,y1,x2,y2,h,c,y0=0,g=sc,r=.8){
-  const m=new THREE.Mesh(new THREE.BoxGeometry((x2-x1)*S,h,(y2-y1)*S),mat(c,r));
-  m.position.set(((x1+x2)/2-CX)*S,y0+h/2,((y1+y2)/2-CY)*S);m.castShadow=c!=='glass'&&!c?.emissive;m.receiveShadow=true;g.add(m);return m}
-function cyl(cx,cy,rx,ry,h,c,y0=0,r=.7){const m=new THREE.Mesh(new THREE.CylinderGeometry(1,1,h,28),mat(c,r));
-  m.scale.set(rx*S,1,ry*S);m.position.set((cx-CX)*S,y0+h/2,(cy-CY)*S);m.castShadow=!c?.emissive;m.receiveShadow=true;sc.add(m);return m}
-
-const floorGroup=new THREE.Group();sc.add(floorGroup);
-function floor(x1,y1,x2,y2,k,o=0){const t=TX[k].clone();t.needsUpdate=true;t.repeat.set((x2-x1)*S*REP[k]/2,(y2-y1)*S*REP[k]/2);
-  const m=new THREE.MeshStandardMaterial({map:t,roughness:.6});const b=box(x1,y1,x2,y2,.1,m,-.1+o*.0008,floorGroup);b.castShadow=false}
-
-// floors (原稿 CAD 座標)
-[[245,682,650,1272,'wood'],[388,315,578,665,'bt'],[590,480,885,690,'bt'],[905,275,1175,460,'tile'],
-[885,480,1245,695,'wood'],[608,690,1245,830,'wood'],[1245,310,1648,1272,'wood'],[912,830,1245,1272,'wood'],
-[655,830,912,1272,'wood'],[1648,305,2040,510,'stone'],[1870,260,2040,305,'stone'],[1250,1290,1665,1472,'deck'],[388,665,608,682,'wood']]
-.forEach((f,i)=>floor(...f,i));
-
-// 牆體分組：矮牆結構 (wgLow) 與可切剖的高牆結構 (wgHigh)
-const wgLow=new THREE.Group(),wgHigh=new THREE.Group();
-sc.add(wgLow);sc.add(wgHigh);
-const CUT_H=1.05;
-function wall(x1,y1,x2,y2,c=0xe2dcd0,gaps=[]){
-  const H=y1===y2,a=H?x1:y1,b=H?x2:y2,f=H?y1:x1;
-  const seg=(p,q,y0,h,col)=>{
-    if(q-p<1||h<=0)return;
-    const y1Top=y0+h;
-    if(y1Top<=CUT_H){
-      H?box(p,f-T,q,f+T,h,col,y0,wgLow):box(f-T,p,f+T,q,h,col,y0,wgLow);
-    }else if(y0>=CUT_H){
-      H?box(p,f-T,q,f+T,h,col,y0,wgHigh):box(f-T,p,f+T,q,h,col,y0,wgHigh);
-    }else{
-      const h1=CUT_H-y0,h2=y1Top-CUT_H;
-      H?box(p,f-T,q,f+T,h1,col,y0,wgLow):box(f-T,p,f+T,q,h1,col,y0,wgLow);
-      H?box(p,f-T,q,f+T,h2,col,CUT_H,wgHigh):box(f-T,p,f+T,q,h2,col,CUT_H,wgHigh);
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>元利四季莊園｜室內工程變更暨選材查詢系統</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', '"Inter"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              dark: '#1C352D',     // 深墨綠
+              forest: '#26473C',   // 森林綠
+              gold: '#B49154',     // 香檳金
+              goldLight: '#F6F1E7',// 淺香檳底
+              cream: '#FAF8F5',    // 溫潤米白
+              stone: '#EFECE6',    // 暖灰石材色
+              charcoal: '#2A2C2B', // 炭灰文字
+            }
+          }
+        }
+      }
     }
-  };
-  const gl=(p,q,y0,h)=>{
-    const grp=y0>=CUT_H?wgHigh:(y0+h<=CUT_H?wgLow:wgHigh);
-    H?box(p,f-1.5,q,f+1.5,h,'glass',y0,grp):box(f-1.5,p,f+1.5,q,h,'glass',y0,grp);
-  };
-  const fr=(p,q,k)=>{
-    const c2=0xe9e3d8,w=T+1.5;
-    [[p-3,p],[q,q+3]].forEach(v=>{
-      H?box(v[0],f-w,v[1],f+w,CUT_H,c2,0,wgLow):box(f-w,v[0],f+w,v[1],CUT_H,c2,0,wgLow);
-      H?box(v[0],f-w,v[1],f+w,2.1-CUT_H,c2,CUT_H,wgHigh):box(f-w,v[0],f+w,v[1],2.1-CUT_H,c2,CUT_H,wgHigh);
+  </script>
+  <style>
+    body {
+      background-color: #FAF8F5;
+      color: #2A2C2B;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #FAF8F5;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #C8C2B8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #1C352D;
+    }
+    /* Highlight mark */
+    mark.search-hl {
+      background-color: #FDE68A;
+      color: #1C352D;
+      padding: 0 3px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    /* Print styling */
+    @media print {
+      body {
+        background: #FFFFFF !important;
+        color: #000000 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-only {
+        display: block !important;
+      }
+      .print-break-inside {
+        break-inside: avoid;
+      }
+      .shadow-sm, .shadow-md, .shadow-lg {
+        box-shadow: none !important;
+        border: 1px solid #D1D5DB !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header Banner -->
+  <header class="bg-brand-dark text-white sticky top-0 z-40 shadow-md border-b border-brand-gold/30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between py-3.5 gap-3">
+        <!-- Brand Identity -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-brand-gold/20 border border-brand-gold flex items-center justify-center text-brand-gold font-bold text-lg shrink-0">
+              四季
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="text-lg sm:text-xl font-bold tracking-wide text-white">元利四季莊園</h1>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-brand-gold/20 text-brand-gold border border-brand-gold/40 font-medium">住戶查詢指南</span>
+              </div>
+              <p class="text-xs text-stone-300 mt-0.5">室內工程變更暨選材說明書・白話互動檢核版</p>
+            </div>
+          </div>
+          <!-- Mobile Print Button -->
+          <button onclick="window.print()" class="md:hidden p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs flex items-center gap-1.5 transition" title="列印或存為 PDF">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+            列印
+          </button>
+        </div>
+
+        <!-- Global Search Bar & Desktop Actions -->
+        <div class="flex items-center gap-2.5 flex-1 max-w-xl">
+          <div class="relative flex-1">
+            <span class="absolute inset-y-0 left-3 flex items-center text-stone-400 pointer-events-none">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            </span>
+            <input
+              id="globalSearchInput"
+              type="text"
+              placeholder="輸入關鍵字即時搜尋（如：退料不退工、全聯禮券、浴室、KVK、樓高、Q15...）"
+              class="w-full pl-9 pr-9 py-2 rounded-xl bg-white/10 border border-white/20 text-sm text-white placeholder-stone-300 focus:outline-none focus:bg-white focus:text-brand-charcoal focus:placeholder-stone-400 focus:border-brand-gold transition"
+            />
+            <button id="clearSearchBtn" onclick="clearGlobalSearch()" class="hidden absolute inset-y-0 right-2.5 flex items-center text-stone-400 hover:text-brand-dark">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <button onclick="window.print()" class="hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-gold hover:bg-brand-gold/90 text-white text-sm font-medium transition shadow-sm shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+            列印 / 存PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Hot Tags Quick Filter Bar -->
+      <div class="pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs">
+        <span class="text-brand-gold font-medium shrink-0 flex items-center gap-1">
+          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M12.395 2.553a1 1 0 00-1.45-.385c-.345.23-.614.558-.822.88-.214.33-.403.713-.57 1.116-.334.804-.614 1.768-.84 2.734a31.365 31.365 0 00-.613 3.58 2.64 2.64 0 01-.945-1.067c-.328-.68-.398-1.534-.398-2.654A1 1 0 005.05 6.05 6.981 6.981 0 003 11a7 7 0 1011.95-4.95c-.592-.591-.98-.985-1.348-1.467-.363-.476-.724-1.063-1.207-2.03zM12.12 15.12A3 3 0 017 13s.879.5 2.5.5c0-1 .5-4 1.25-4.5.5 1 .786 1.293 1.371 1.879A2.99 2.99 0 0113 13a2.99 2.99 0 01-.879 2.121z" clip-rule="evenodd"/></svg>
+          熱門速查：
+        </span>
+        <div id="hotTagsContainer" class="flex items-center gap-1.5 shrink-0"></div>
+      </div>
+    </div>
+
+    <!-- Primary Navigation Tabs -->
+    <nav class="bg-brand-forest/95 border-t border-white/10">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex overflow-x-auto no-scrollbar gap-1 sm:gap-2 py-1.5" id="mainNavTabs">
+          <button data-tab="overview" class="nav-tab active px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition flex items-center gap-2 bg-white text-brand-dark shadow-sm">
+            <span>📌</span> 1. 白話懶人包與核心紅線
+          </button>
+          <button data-tab="spaces" class="nav-tab px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition flex items-center gap-2 text-stone-200 hover:bg-white/10">
+            <span>🏠</span> 2. 空間與工項查詢器
+          </button>
+          <button data-tab="assistant" class="nav-tab px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition flex items-center gap-2 text-stone-200 hover:bg-white/10">
+            <span>✅</span> 3. 流程導引與我的檢核表
+          </button>
+          <button data-tab="qa" class="nav-tab px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition flex items-center gap-2 text-stone-200 hover:bg-white/10">
+            <span>💬</span> 4. 常見問題 Q&A (39題全收錄)
+          </button>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Print-only Document Title -->
+  <div class="hidden print-only p-6 border-b-2 border-brand-dark mb-4">
+    <h1 class="text-2xl font-bold text-brand-dark">元利四季莊園｜室內工程變更暨選材查詢摘要</h1>
+    <p class="text-sm text-gray-600 mt-1">本摘要依據《元利四季莊園 室內工程變更暨選材說明書》整理，實際作業仍以買賣契約及雙方簽認圖說為準。</p>
+  </div>
+
+  <!-- Global Search Results Overlay Banner (Shown when user types in search bar) -->
+  <section id="globalSearchSection" class="hidden max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-6">
+    <div class="bg-white rounded-2xl border-2 border-brand-gold shadow-md p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-1 rounded-lg bg-brand-gold text-white text-xs font-bold">全域搜尋結果</span>
+          <h2 class="text-base sm:text-lg font-bold text-brand-dark">
+            關鍵字「<span id="searchQueryDisplay" class="text-brand-gold"></span>」共找到 <span id="searchCountDisplay" class="underline">0</span> 筆相關規範與問答
+          </h2>
+        </div>
+        <button onclick="clearGlobalSearch()" class="text-xs px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium transition">
+          關閉搜尋結果 ✕
+        </button>
+      </div>
+      <div id="globalSearchResultsList" class="mt-4 space-y-3 max-h-[65vh] overflow-y-auto pr-1"></div>
+    </div>
+  </section>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: 白話懶人包與核心紅線                                             -->
+    <!-- ===================================================================== -->
+    <div id="tab-overview" class="tab-panel space-y-8">
+      
+      <!-- Intro Welcome Banner -->
+      <div class="bg-gradient-to-r from-brand-dark via-brand-forest to-brand-dark rounded-2xl p-6 sm:p-7 text-white shadow-sm relative overflow-hidden">
+        <div class="relative z-10 max-w-3xl">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-gold/25 border border-brand-gold/50 text-brand-gold text-xs font-semibold mb-3">
+            給住戶的 3 分鐘白話指南
+          </div>
+          <h2 class="text-xl sm:text-2xl font-bold leading-snug">
+            元利四季莊園客變核心精神：「選色為主 ＋ 有限度變更」
+          </h2>
+          <p class="text-sm sm:text-base text-stone-200 mt-2.5 leading-relaxed">
+            因本案為超高層大型社區，涉及結構安全、防火區劃與龐大機電整合，建商原則上建議依原設計居住（品質最穩定、享完整保固）；若您有個別需求，請務必先掌握以下 <strong class="text-brand-gold underline">3 大原則</strong> 與 <strong class="text-red-300 underline">紅線禁區</strong>。
+          </p>
+        </div>
+      </div>
+
+      <!-- 3 Core Principles -->
+      <div>
+        <div class="flex items-center gap-2 mb-4">
+          <span class="w-1.5 h-6 rounded-full bg-brand-gold"></span>
+          <h3 class="text-lg sm:text-xl font-bold text-brand-dark">一、一眼看懂：3 大核心原則</h3>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <!-- Principle 1 -->
+          <div class="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-sm hover:border-brand-gold transition print-break-inside">
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-3 py-1 rounded-full bg-brand-goldLight text-brand-dark text-xs font-bold border border-brand-gold/30">原則一：變更方式</span>
+              <span class="text-2xl">🎨</span>
+            </div>
+            <h4 class="text-base sm:text-lg font-bold text-brand-dark mb-2">選色 ＋ 整項追減為主，不客製、不點料</h4>
+            <ul class="text-sm text-stone-700 space-y-2 leading-relaxed">
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span>主要開放建材選色（地坪、廚具面板檯面、浴室三款磚等）與弱電點位調整。</span></li>
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span>不喜歡原配建材設備，只能辦理<strong class="text-brand-dark">「整項追減」</strong>，不提供客製訂製、代購或保留單一零組件。</span></li>
+              <li class="flex items-start gap-2"><span class="text-red-600 font-bold">•</span><span><strong class="text-red-700">退掉的材料不能帶走：</strong>追減建材設備所有權仍屬建商，一律不點交留料（Q5、Q36）。</span></li>
+            </ul>
+          </div>
+
+          <!-- Principle 2 -->
+          <div class="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-sm hover:border-brand-gold transition print-break-inside">
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-3 py-1 rounded-full bg-brand-goldLight text-brand-dark text-xs font-bold border border-brand-gold/30">原則二：次數與獎勵</span>
+              <span class="text-2xl">⏱️</span>
+            </div>
+            <h4 class="text-base sm:text-lg font-bold text-brand-dark mb-2">客變「僅限一次」，不改可領全聯禮券</h4>
+            <ul class="text-sm text-stone-700 space-y-2 leading-relaxed">
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span><strong>僅受理一次：</strong>簽認圖說後，不得以設計師或任何理由要求第二次修改。</span></li>
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span><strong>提前 20 日交圖：</strong>須於客變約定日前 20 日提供完整圖面（口頭/電話無效），逾期視同放棄。</span></li>
+              <li class="flex items-start gap-2"><span class="text-emerald-700 font-bold">•</span><span><strong class="text-emerald-800">無客變獎勵：</strong>完全不辦客變並簽認原圖者，依坪數贈送 <strong class="underline">5,000～10,000 元全聯禮券</strong>（不可折現）。</span></li>
+            </ul>
+          </div>
+
+          <!-- Principle 3 -->
+          <div class="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-sm hover:border-brand-gold transition print-break-inside">
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-3 py-1 rounded-full bg-brand-goldLight text-brand-dark text-xs font-bold border border-brand-gold/30">原則三：帳務與保固</span>
+              <span class="text-2xl">💰</span>
+            </div>
+            <h4 class="text-base sm:text-lg font-bold text-brand-dark mb-2">追加連工帶料、追減退料不退工，變更項目不保固</h4>
+            <ul class="text-sm text-stone-700 space-y-2 leading-relaxed">
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span><strong>追加帳：</strong>以「連工帶料」計算，通知後 <strong class="text-brand-dark">10 日內</strong>繳清才生效。</span></li>
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span><strong>追減帳：</strong>以<strong class="text-brand-dark">「退料不退工」</strong>計算（依標準建材計價基準），於<strong class="text-brand-dark">交屋時</strong>一次退款。</span></li>
+              <li class="flex items-start gap-2"><span class="text-brand-gold font-bold">•</span><span><strong>稅費與保固：</strong>加減帳皆另加 <strong class="text-brand-dark">5% 營業稅</strong>（免收管理費）；凡客變、追減或自行裝修衍生之損壞，建商不負保固責任。</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Key Numbers Quick Reference -->
+      <div>
+        <div class="flex items-center gap-2 mb-4">
+          <span class="w-1.5 h-6 rounded-full bg-brand-dark"></span>
+          <h3 class="text-lg sm:text-xl font-bold text-brand-dark">二、關鍵數字速查卡（重要時程與尺寸）</h3>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4">
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">客變送圖期限</div>
+            <div class="text-2xl sm:text-3xl font-bold text-brand-dark my-1">約定日前 20 日</div>
+            <div class="text-xs text-stone-600">須提供完整客變圖面審查</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">追加款繳款期限</div>
+            <div class="text-2xl sm:text-3xl font-bold text-brand-gold my-1">通知後 10 日內</div>
+            <div class="text-xs text-stone-600">逾期未繳視同無條件放棄</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">各棟標準樓層高度</div>
+            <div class="text-xl sm:text-2xl font-bold text-brand-dark my-1">3.4m / 3.5m</div>
+            <div class="text-xs text-stone-600">A~E棟 3.4公尺｜F~H棟 3.5公尺</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">無客變全聯禮券</div>
+            <div class="text-xl sm:text-2xl font-bold text-emerald-700 my-1">5,000～10,000元</div>
+            <div class="text-xs text-stone-600">依坪數規劃，完成後1個月內簡訊通知</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">隔間與窗框間距</div>
+            <div class="text-2xl sm:text-3xl font-bold text-brand-dark my-1">約 30 cm</div>
+            <div class="text-xs text-stone-600">變更隔間留設開口，後續自行收邊</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">隔間變動預留出線</div>
+            <div class="text-2xl sm:text-3xl font-bold text-brand-dark my-1">1.5 公尺</div>
+            <div class="text-xs text-stone-600">原牆面器具出口預留長度</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">空調子機提貨期限</div>
+            <div class="text-2xl sm:text-3xl font-bold text-brand-gold my-1">交屋起 6 個月</div>
+            <div class="text-xs text-stone-600">憑提貨單兌換（壁掛/吊隱），逾期作廢</div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm text-center print-break-inside">
+            <div class="text-xs text-stone-500 font-medium">熱水器統一規格</div>
+            <div class="text-2xl sm:text-3xl font-bold text-brand-dark my-1">16 公升</div>
+            <div class="text-xs text-stone-600">一級能效強制排氣型（不合用可追減）</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Absolute Red Lines (Warning Section) -->
+      <div class="bg-red-50/90 rounded-2xl border-2 border-red-200 p-5 sm:p-6 shadow-sm print-break-inside">
+        <div class="flex items-center gap-2.5 mb-4">
+          <span class="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold text-base shrink-0">禁</span>
+          <div>
+            <h3 class="text-lg sm:text-xl font-bold text-red-900">三、絕對禁止紅線區（這些項目一律不能改！）</h3>
+            <p class="text-xs sm:text-sm text-red-700">以下涉及結構安全、消防法規、建築外觀與防水界面，建商完全不受理變更申請：</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">建築主要結構與管道間：</strong><span class="text-stone-700">樑柱、承重牆、穿樑套管、管道間位置均不得變更或移位。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">廚房隔間牆、防火門與格局：</strong><span class="text-stone-700">因超高層防火區劃考量，廚房隔間、防火門框扇及廚具設備位置皆不可改（也不能先拉中島管線）。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">浴室內部格局與水區移位：</strong><span class="text-stone-700">不可移動馬桶、面盆、浴缸、排水孔或改內部隔間（僅能整間浴室「全室追減」）。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">給水、排水與冷媒管線：</strong><span class="text-stone-700">給排水管線、冷媒穿樑套管、冷氣排水管與室外機位置均不可增設或移位。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">玄關大門、陽台與建築外觀：</strong><span class="text-stone-700">玄關大門、窗戶大小、各陽台天花/牆地磚/曬衣架/洗滌槽/瓦斯表/緩降機及外立面皆不可改。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">對講機、總開關箱、消防與隔音墊：</strong><span class="text-stone-700">室內對講機、總開關箱、消防器具及地坪隔音地墊均不得移位或取消。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">合併戶事先打通變動：</strong><span class="text-stone-700">合併戶之隔間牆、大門、開關箱與水電表一律依原圖施作，須於交屋後自行處理。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">施工期間帶設計師進場丈量：</strong><span class="text-stone-700">即使使照核發後亦不可提前丈量，須等到「驗、交屋時」才可進場。</span></div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 flex items-start gap-2.5">
+            <span class="text-red-600 font-bold mt-0.5">✕</span>
+            <div><strong class="text-red-950">預埋管線或指定特殊工法：</strong><span class="text-stone-700">建商不提供預埋、預留或指定工法服務，亦不保留施工餘料或樣品。</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Brand Upgrade Notice Card -->
+      <div class="bg-white rounded-2xl border-2 border-brand-gold/60 p-5 sm:p-6 shadow-sm print-break-inside">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div class="flex items-center gap-2.5">
+            <span class="px-3 py-1 rounded-lg bg-brand-dark text-brand-gold text-xs font-bold">補充說明 第9點</span>
+            <h3 class="text-lg font-bold text-brand-dark">廚具設備品牌優化調整公告對照表</h3>
+          </div>
+          <span class="text-xs text-stone-500">設備品質與規格均維持同等級以上標準</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="rounded-xl bg-brand-cream border border-stone-200 p-4">
+            <div class="text-xs font-bold text-brand-gold uppercase tracking-wider mb-1">項目一：廚具冷熱龍頭</div>
+            <div class="flex items-center gap-3 my-2">
+              <div class="flex-1 bg-white p-2.5 rounded-lg border border-stone-200">
+                <div class="text-[11px] text-stone-400">原規劃品牌</div>
+                <div class="font-semibold text-stone-600 line-through">Grohe</div>
+              </div>
+              <span class="text-brand-gold font-bold">➔</span>
+              <div class="flex-1 bg-brand-dark text-white p-2.5 rounded-lg">
+                <div class="text-[11px] text-brand-gold">調整後品牌</div>
+                <div class="font-bold">日本 KVK</div>
+              </div>
+            </div>
+            <p class="text-xs text-stone-600 leading-relaxed">KVK 為日本專業水龍頭品牌，以品質穩定與耐用度著稱，品質與規格均不低於原規劃。</p>
+          </div>
+          <div class="rounded-xl bg-brand-cream border border-stone-200 p-4">
+            <div class="text-xs font-bold text-brand-gold uppercase tracking-wider mb-1">項目二：洗碗機設備</div>
+            <div class="flex items-center gap-3 my-2">
+              <div class="flex-1 bg-white p-2.5 rounded-lg border border-stone-200">
+                <div class="text-[11px] text-stone-400">原規劃品牌</div>
+                <div class="font-semibold text-stone-600">Bosch 及 Rinnai</div>
+              </div>
+              <span class="text-brand-gold font-bold">➔</span>
+              <div class="flex-1 bg-brand-dark text-white p-2.5 rounded-lg">
+                <div class="text-[11px] text-brand-gold">調整後品牌</div>
+                <div class="font-bold">Panasonic 及 Rinnai</div>
+              </div>
+            </div>
+            <p class="text-xs text-stone-600 leading-relaxed">部分戶型之洗碗機調整為國際知名家電品牌 Panasonic（售後完善、功能同級以上），Rinnai 設備維持原規劃。</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: 空間與工項查詢器                                                 -->
+    <!-- ===================================================================== -->
+    <div id="tab-spaces" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-stone-200 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-brand-dark">空間與工項客變規範查詢器</h2>
+            <p class="text-xs sm:text-sm text-stone-600 mt-0.5">點擊下方空間分類，立即查看「🟢 可以做什麼」、「🔴 不能做什麼」與「💡 屋主白話提醒」。</p>
+          </div>
+          <!-- Legend -->
+          <div class="flex items-center gap-2 text-xs shrink-0">
+            <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">🟢 有限度開放</span>
+            <span class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">🟡 僅限選色/追減</span>
+            <span class="px-2.5 py-1 rounded-full bg-red-50 text-red-800 border border-red-200 font-medium">🔴 全面禁止</span>
+          </div>
+        </div>
+
+        <!-- Category Filter Buttons -->
+        <div id="spaceCategoryFilters" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Space Cards Grid -->
+      <div id="spaceCardsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: 互動式流程導引與我的客變檢核表                                    -->
+    <!-- ===================================================================== -->
+    <div id="tab-assistant" class="tab-panel hidden space-y-8">
+      
+      <!-- Dual Path Flow Diagram -->
+      <div class="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-sm print-break-inside">
+        <h2 class="text-lg sm:text-xl font-bold text-brand-dark mb-1">一、室內變更雙路徑流程圖（選擇您的路線）</h2>
+        <p class="text-xs sm:text-sm text-stone-600 mb-5">收到「客變通知書」並至客服中心參考建材樣品後，請依您的需求選擇路徑 A 或路徑 B：</p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Path A -->
+          <div class="rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-5 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="px-3 py-1 rounded-full bg-emerald-700 text-white text-xs font-bold">路徑 A：不辦理客變（推薦・最省心）</span>
+                <span class="text-xl">🎁</span>
+              </div>
+              <h3 class="text-base font-bold text-emerald-950 mb-4">依建商原設計施工，領禮券＋享完整保固</h3>
+              <ol class="space-y-3 text-sm">
+                <li class="flex items-start gap-3 bg-white p-3 rounded-xl border border-emerald-100">
+                  <span class="w-6 h-6 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                  <div><strong class="text-brand-dark">簽認原設計圖說：</strong><span class="text-stone-600">於指定期限內確認依本案標準規劃施工。</span></div>
+                </li>
+                <li class="flex items-start gap-3 bg-white p-3 rounded-xl border border-emerald-100">
+                  <span class="w-6 h-6 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                  <div><strong class="text-brand-dark">領取全聯禮券（5,000～10,000元）：</strong><span class="text-stone-600">依各戶坪數規劃，作業完成後 1 個月內以簡訊通知領取時間與地點（不可折現）。</span></div>
+                </li>
+                <li class="flex items-start gap-3 bg-white p-3 rounded-xl border border-emerald-100">
+                  <span class="w-6 h-6 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+                  <div><strong class="text-brand-dark">作業完成・享完整保固：</strong><span class="text-stone-600">施工品質最穩定，所有建商施作項目均依買賣契約享有完整保固。</span></div>
+                </li>
+              </ol>
+            </div>
+            <div class="mt-4 pt-3 border-t border-emerald-200/70 text-xs text-emerald-900 font-medium">
+              💡 提醒：若未申請客變、或逾期未完成簽認/繳款，也會自動走此路徑依原設計施工。
+            </div>
+          </div>
+
+          <!-- Path B -->
+          <div class="rounded-2xl border-2 border-brand-gold/60 bg-brand-goldLight/40 p-5 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="px-3 py-1 rounded-full bg-brand-dark text-brand-gold text-xs font-bold">路徑 B：要辦理客變（僅限一次）</span>
+                <span class="text-xl">📐</span>
+              </div>
+              <h3 class="text-base font-bold text-brand-dark mb-4">委請設計師繪圖送審，簽認後不可再改</h3>
+              <ol class="space-y-2.5 text-sm">
+                <li class="flex items-start gap-3 bg-white p-2.5 rounded-xl border border-stone-200">
+                  <span class="w-6 h-6 rounded-full bg-brand-dark text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+                  <div><strong class="text-brand-dark">預約時間 ＆ 提前 20 日交圖：</strong><span class="text-stone-600">須於「客變約定日前 20 日」提供完整設計圖說審查（口頭無效，代辦需附授權書）。</span></div>
+                </li>
+                <li class="flex items-start gap-3 bg-white p-2.5 rounded-xl border border-stone-200">
+                  <span class="w-6 h-6 rounded-full bg-brand-dark text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+                  <div><strong class="text-brand-dark">圖面審查與修正簽認：</strong><span class="text-stone-600">符合規範（或修正通過）後，雙方於「客變圖」上簽認，簽認後即不可再修改。</span></div>
+                </li>
+                <li class="flex items-start gap-3 bg-white p-2.5 rounded-xl border border-stone-200">
+                  <span class="w-6 h-6 rounded-full bg-brand-dark text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+                  <div>
+                    <strong class="text-brand-dark">加減帳結算（另加 5% 營業稅，無管理費）：</strong>
+                    <div class="text-xs text-stone-600 mt-1 space-y-0.5">
+                      <div>• <strong>需繳款（追加帳）：</strong>連工帶料計算，通知日起 <strong class="text-red-700">10 日內</strong>繳清才生效。</div>
+                      <div>• <strong>需退款（追減帳）：</strong>退料不退工計算，於 <strong class="text-brand-dark">交屋時</strong> 一次退款。</div>
+                    </div>
+                  </div>
+                </li>
+              </ol>
+            </div>
+            <div class="mt-4 pt-3 border-t border-brand-gold/30 text-xs text-brand-dark font-medium">
+              ⚠️ 提醒：客變及追減衍生之構造、管線、防水、隔音、設備損壞，不列入建商保固範圍。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Owner Checklist & Summary Generator -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left: Checklist Items -->
+        <div class="lg:col-span-7 bg-white rounded-2xl p-5 sm:p-6 border border-stone-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-brand-dark">二、我的客變決策自我檢核表</h2>
+              <p class="text-xs sm:text-sm text-stone-600 mt-0.5">勾選您預計辦理的項目（系統自動儲存於瀏覽器），右側將即時生成溝通摘要與注意事項。</p>
+            </div>
+            <button onclick="resetChecklist()" class="text-xs px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium transition no-print">
+              清除重設
+            </button>
+          </div>
+
+          <div id="checklistContainer" class="space-y-4"></div>
+        </div>
+
+        <!-- Right: Generated Summary & Reminders -->
+        <div class="lg:col-span-5 bg-brand-dark text-white rounded-2xl p-5 sm:p-6 shadow-md sticky top-36">
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
+            <div class="flex items-center gap-2">
+              <span class="text-xl">📋</span>
+              <h3 class="text-base sm:text-lg font-bold text-white">給設計師與建商的溝通摘要</h3>
+            </div>
+            <span id="selectedCountBadge" class="px-2.5 py-0.5 rounded-full bg-brand-gold text-white text-xs font-bold">已選 0 項</span>
+          </div>
+
+          <div id="summaryPreviewBox" class="mt-4 space-y-4 text-sm">
+            <!-- Dynamic Content -->
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-white/15 flex flex-wrap gap-2.5 no-print">
+            <button onclick="copySummaryText()" class="flex-1 py-2.5 px-4 rounded-xl bg-brand-gold hover:bg-brand-gold/90 text-white font-semibold text-sm transition flex items-center justify-center gap-1.5 shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+              一鍵複製備忘文字
+            </button>
+            <button onclick="window.print()" class="py-2.5 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white font-medium text-sm transition">
+              列印清單
+            </button>
+          </div>
+          <div id="copyFeedbackToast" class="hidden mt-2.5 text-center text-xs py-1.5 px-3 rounded-lg bg-emerald-600/90 text-white font-medium">
+            ✓ 已複製到剪貼簿！可直接貼給設計師或家人討論
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: 常見問題白話 Q&A（39 題完整收錄 + 補充說明）                      -->
+    <!-- ===================================================================== -->
+    <div id="tab-qa" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-stone-200 shadow-sm">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-brand-dark">常見問題白話 Q&A（完整收錄 Q1～Q39 ＋ 補充說明）</h2>
+            <p class="text-xs sm:text-sm text-stone-600 mt-0.5">每題皆附上「一句話白話結論」與「官方說明書原文」，可依主題分類或關鍵字快速篩選。</p>
+          </div>
+          <div class="flex items-center gap-2 no-print">
+            <button onclick="toggleAllQA(true)" class="text-xs px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium transition">全部展開</button>
+            <button onclick="toggleAllQA(false)" class="text-xs px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium transition">全部收合</button>
+          </div>
+        </div>
+
+        <!-- QA Category Tabs -->
+        <div id="qaCategoryFilters" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- QA List -->
+      <div id="qaListContainer" class="space-y-3"></div>
+
+      <!-- Supplementary Notes 1-9 -->
+      <div class="bg-brand-stone/70 rounded-2xl p-5 sm:p-6 border border-stone-300 print-break-inside">
+        <h3 class="text-base sm:text-lg font-bold text-brand-dark mb-3 flex items-center gap-2">
+          <span>📌</span> 說明書「補充說明 1～9 點」完整總覽
+        </h3>
+        <ol class="space-y-2 text-sm text-stone-800 list-decimal list-inside leading-relaxed">
+          <li>客變完成後不得因設計師或第三人建議再行變更。</li>
+          <li>圖面為結構尺寸，非裝修完成尺寸。</li>
+          <li>客變可能影響部分施工順序與工期，不構成交屋遲延。</li>
+          <li>不提供預埋、預留或指定施工工法服務。</li>
+          <li>施工期間不開放私人設計師或裝修廠商進場丈量。</li>
+          <li>不提供樣品留存或施工餘料交付。</li>
+          <li>客變內容不得影響建築外觀、建照或使用執照。</li>
+          <li>本公司保有是否同意客變之最終審核權。</li>
+          <li><strong>廚具設備品牌優化調整：</strong>① 廚具冷熱龍頭由原規劃 <strong>Grohe</strong> 調整為 <strong>日本 KVK</strong>；② 洗碗機設備由原規劃 <strong>Bosch 及 Rinnai</strong> 調整為 <strong>部分戶型調整為 Panasonic、Rinnai 維持原規劃</strong>（設備等級與功能均不低於原規劃）。</li>
+        </ol>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-stone-200 py-5 mt-8 text-center text-xs text-stone-500 no-print">
+    <div class="max-w-7xl mx-auto px-4">
+      <p class="font-medium text-stone-700">元利四季莊園｜室內工程變更暨選材查詢系統</p>
+      <p class="mt-1">資料來源：《元利四季莊園 室內工程變更暨選材說明書》｜本系統僅供住戶快速查詢與檢核參考，實際權利義務悉依買賣契約及雙方簽認之客變圖說為準。</p>
+    </div>
+  </footer>
+
+  <!-- ======================================================================= -->
+  <!-- JAVASCRIPT DATA & LOGIC                                                 -->
+  <!-- ======================================================================= -->
+  <script>
+    // =========================================================================
+    // 1. STRUCTURED DATA (Strictly faithful to the official document)
+    // =========================================================================
+
+    const HOT_TAGS = [
+      '退料不退工', '全聯禮券', '保固', '廚房', '浴室', '插座', '毛胚', '樓高', '品牌變更', '20日', '10日', '防水'
+    ];
+
+    const SPACE_ITEMS = [
+      {
+        id: 'partition',
+        category: '室內隔間牆',
+        title: '室內隔間牆（含毛胚與合併戶規範）',
+        badgeType: 'green',
+        badgeText: '🟢 有限度開放調整（廚房隔間除外）',
+        canDo: [
+          '一般臥室或起居空間之隔間牆可依規範申請增減（亦可申請全室毛胚，但廚房防火區劃隔間與浴室原位預留除外）。',
+          '牆面粉刷統一採「兩底三度」施作，顏色為百合白水泥漆。'
+        ],
+        cannotDo: [
+          '廚房隔間牆及防火門：因超高層建築防火區劃及消防安全考量，恕不接受變更。',
+          '穿樑套管位置：不接受變更或移位。',
+          '合併戶變動：隔間牆、玄關大門、開關箱及水電表等一律依原圖施作，不得事先變更（須交屋後自行處理）。',
+          '油漆重刷與指定工法：除有明顯污漬或結構性裂紋外，牆面油漆不配合重新施作；隔間牆厚、材質與工法須依建商標準規格。'
+        ],
+        plainTip: '辦理隔間變更時，牆體與窗框間約會留設「30 公分開口」，後續收邊、補強或延伸施作須由屋主在裝潢階段自行處理。另外，圖面標示皆為「結構尺寸」（不含裝修層），增減隔間衍生的消防設備費用需由屋主自付。'
+      },
+      {
+        id: 'flooring',
+        category: '地坪工程',
+        title: '地坪工程（石英磚與海島型木地板）',
+        badgeType: 'amber',
+        badgeText: '🟡 開放選材配置（至多兩種材質）',
+        canDo: [
+          '室內地坪「至多得選擇兩種不同材質」配置（例如：客、餐廳、廚房區選一種材質，臥室區選另一種材質）。',
+          '可辦理石英磚地坪整項追減。'
+        ],
+        cannotDo: [
+          '隔音地墊：恕不接受取消。',
+          '鋪貼方式與分界：實際施作範圍、分界位置、地坪分割方式、鋪貼方向及施工工法，均須依建商整體規劃為準，不可指定貼法。',
+          '預留備品磚：所有建材一律不點交處理，不可要求多留幾塊磚供日後裝潢備用（Q36）。'
+        ],
+        plainTip: '若「石英磚地坪」辦理追減，建商會「同步追減踢腳板」；若選擇鋪設「海島型木地板」，則不另施作踢腳板。'
+      },
+      {
+        id: 'bathroom',
+        category: '浴室空間',
+        title: '浴室空間（三款壁地磚選色／全室追減）',
+        badgeType: 'amber',
+        badgeText: '🟡 僅限三款選色或全室追減',
+        canDo: [
+          '壁磚與地磚提供「三款方案」供選用（各間浴室僅能擇一方案使用）。',
+          '若想將整間浴室取消改作臥室或儲藏室，僅得以「全室追減」方式辦理（須連同該區所有衛浴設備、五金及天花板工程一併追減）。'
+        ],
+        cannotDo: [
+          '浴室內部格局調整、隔間位置變更。',
+          '衛浴設備（馬桶、面盆、浴缸等）位置移位、排水孔位變更或局部設備點料。',
+          '管線拆除：即使整間浴室取消改他用，原給水及排水管線仍依原位置預留，建商不負責拆除、封管或移設。',
+          '完工定位服務：建商不配合完工定位、管線調整或安裝位置修改。'
+        ],
+        plainTip: '① 只要辦理浴室變更（含全室追減），交屋時建商「僅於 RC 結構面施作臨時防水」，日後裝潢務必自行重作正式防水並自負保固責任！② 衛浴「乾區」地坪為維持平整美觀未設洩水坡度，洗澡後若有少量殘水屬正常現象，非施工瑕疵。'
+      },
+      {
+        id: 'kitchen',
+        category: '廚房空間',
+        title: '廚房空間（僅限選色，格局與設備不可動）',
+        badgeType: 'amber',
+        badgeText: '🟡 僅開放面板／檯面／地磚選色',
+        canDo: [
+          '開放「廚具面板色系」、「檯面材質」及「廚房地磚」之選色。',
+          '若設備不符需求，僅可辦理「整項設備追減」（交屋後自行找廠商安裝）。'
+        ],
+        cannotDo: [
+          '廚房壁磚選色：壁磚由建商統一配置，不提供選擇。',
+          '廚房格局與設備移位：基於超高層防火區劃、瓦斯、排煙及機電整合，嚴禁變更廚房隔間、防火門或調整廚具設備位置。',
+          '中島管線預留：不可要求先將給排水或電源管線拉至中島位置（Q31）。'
+        ],
+        plainTip: '廚房是機電與防火高度整合區域，建商不配合局部調整或管線預留。若未來想做中島廚房，只能於交屋後自行委由裝修團隊處理（變更部分無建商保固）。'
+      },
+      {
+        id: 'doors',
+        category: '室內門框扇',
+        title: '室內門框扇（含門檻與五金）',
+        badgeType: 'amber',
+        badgeText: '🟡 僅提供單樘整組追減',
+        canDo: [
+          '一般室內單樘門框扇及其五金，可辦理「整組追減」。'
+        ],
+        cannotDo: [
+          '廚房防火門框（扇）：基於防火區劃及整體規劃考量，恕不配合辦理客變或取消。',
+          '部分退料或點交：不可只退門扇保留門框，或要求點交五金。',
+          '開口修飾平整：追減門框扇後，門洞開口四周建商不另行粉刷修飾平整。'
+        ],
+        plainTip: '若您決定追減某扇室內門，務必在客變圖上明確註明「是否需施作垂板」，並依實際完工現況辦理點交。'
+      },
+      {
+        id: 'electrical',
+        category: '電力與弱電',
+        title: '電力、弱電（開關、插座與網路電視孔）',
+        badgeType: 'green',
+        badgeText: '🟢 可調整點位（僅預留空管）',
+        canDo: [
+          '可變更項目：開關、插座、資訊（網路）、電話、電視弱電點位之增設或位置調整。'
+        ],
+        cannotDo: [
+          '室內對講機、總開關箱：屬於社區系統與主幹電路，一律不得變更或移位。',
+          '提供弱電線材：客變增設之弱電管路「僅預留空管」，內部線材須由買方或設計師自行配置。'
+        ],
+        plainTip: '① 若有變動隔間牆，原牆面上器具出口的預留出線長度為「1.5 公尺」。② 若自行增設高耗電設備導致用電超載跳電，建商不負相關責任（建議避免同時開啟多台高耗電電器）。'
+      },
+      {
+        id: 'plumbing',
+        category: '給水排水',
+        title: '給水、排水管線',
+        badgeType: 'red',
+        badgeText: '🔴 全面禁止移位或增設',
+        canDo: [
+          '依原建案規劃之給排水端點使用。'
+        ],
+        cannotDo: [
+          '給水管、排水管一律恕不配合移位或增設（包含浴室、廚房、陽台及客廳等區域）。'
+        ],
+        plainTip: '水區管線牽涉樓板防水與垂直幹管銜接，任何移位或增設均不在客變受理範圍內。'
+      },
+      {
+        id: 'hvac',
+        category: '空調設備',
+        title: '空調設備（提貨單兌換與管線限制）',
+        badgeType: 'amber',
+        badgeText: '🟡 室內機型式二選一（管線不可改）',
+        canDo: [
+          '交屋時提供「空調子機提貨單」，可依需求選擇「壁掛式」或「吊隱式」。',
+          '若贈送之空調設備不符需求，可於交屋後自行聯繫設備廠商更換（主機外殼須與外牆同色化烤漆）。'
+        ],
+        cannotDo: [
+          '冷媒穿樑套管、冷氣排水管線及空調主機位置：一律不接受變更或移位。',
+          '空調主機及室內機台數：均依建商整體空間規劃配置為準，不可要求增減台數。'
+        ],
+        plainTip: '⚠️ 非常重要：空調子機提貨單「僅包含設備本體，不含安裝、配管及施工工程」，且必須於「交屋通知日起 6 個月內」完成提貨，逾期未提貨視同放棄且恕不退款！'
+      },
+      {
+        id: 'balcony',
+        category: '陽台與外觀',
+        title: '陽台、玄關大門與社區外觀',
+        badgeType: 'red',
+        badgeText: '🔴 全面禁止變更（熱水器可整項追減）',
+        canDo: [
+          '強制排氣型熱水器（統一配置 16 公升一級能效）：若不符實際使用需求，可辦理「設備追減」。'
+        ],
+        cannotDo: [
+          '陽台天花板、燈具、牆面、地坪、曬衣架、洗滌槽：為維持建築外觀一致性，全部不可變更。',
+          '瓦斯錶、瓦斯幹管及支管、消防器具（含升降式緩降設備）：依主管機關規定配置，不可變更。',
+          '玄關大門、窗戶大小、建築立面外觀及公共設施：一律不可變更。'
+        ],
+        plainTip: '各陽台之設備配置悉依客變圖之設備端點圖為準；落水頭位置將配合施工檢討後之實際配置調整。'
+      },
+      {
+        id: 'brand',
+        category: '設備品牌調整',
+        title: '廚具設備品牌優化調整公告（補充說明9）',
+        badgeType: 'green',
+        badgeText: '🟢 同等級以上國際品牌優化',
+        canDo: [
+          '享有同等級以上國際知名品牌設備配置，售後服務與品質穩定度均經整體評估優化。'
+        ],
+        cannotDo: [
+          '不接受指定改回原規劃品牌或個別客製更換其他品牌。'
+        ],
+        plainTip: '① 廚具冷熱龍頭：由原規劃「Grohe」調整為「日本 KVK」。② 洗碗機設備：由原規劃「Bosch 及 Rinnai」調整為「部分戶型調整為 Panasonic，Rinnai 維持原規劃」。'
+      }
+    ];
+
+    const CHECKLIST_ITEMS = [
+      {
+        id: 'no_change',
+        group: '路徑決策',
+        label: '我決定「完全不辦客變」，依建商標準規劃施工（領全聯禮券 5,000～10,000 元）',
+        note: '可享完整建商保固，無須煩惱圖面審查與保固界面；完成簽認後 1 個月內簡訊通知領券。',
+        exclusive: true
+      },
+      {
+        id: 'designer_ready',
+        group: '前置與時程',
+        label: '已委請室內設計師繪製完整客變圖，並確認能在「客變約定日前 20 日」送件',
+        note: '建商不提供客製規劃繪圖，且僅受理一次申請；口頭或電話提出均不生效力。'
+      },
+      {
+        id: 'partition_check',
+        group: '隔間與門扇',
+        label: '調整一般室內隔間牆 或 單樘室內門框扇整組追減',
+        note: '注意：廚房隔間與防火門不可改！隔間與窗框間約留 30cm 開口需自行收邊；門扇追減須註明是否做垂板。'
+      },
+      {
+        id: 'floor_check',
+        group: '建材選色',
+        label: '確認室內地坪配置（至多選 2 種材質：如客餐廳磚＋臥室海島型木地板）',
+        note: '若追減石英磚將同步追減踢腳板；選海島型木地板則不另施作踢腳板；隔音地墊不可取消。'
+      },
+      {
+        id: 'bath_check',
+        group: '衛浴與廚房',
+        label: '確認各浴室壁地磚（三款選一）及 廚具面板色系、檯面材質、廚房地磚選色',
+        note: '廚房壁磚統一配置不可選；浴室不可改格局或移排水（若整間取消需全室追減且僅做臨時防水）。'
+      },
+      {
+        id: 'elec_check',
+        group: '水電與空調',
+        label: '增設或調整開關、插座、網路/電話/電視弱電點位（僅預留空管）',
+        note: '弱電不含線材；對講機、總開關箱、冷媒管、給排水管均不可移位。'
+      },
+      {
+        id: 'ac_heater_check',
+        group: '水電與空調',
+        label: '確認空調子機型式（壁掛式 / 吊隱式）及 16公升熱水器是否留用或追減',
+        note: '空調提貨單不含安裝與配管，須於交屋通知日起 6 個月內兌換完畢。'
+      },
+      {
+        id: 'budget_warranty',
+        group: '帳務與保固確認',
+        label: '已了解加減帳規則（追加連工帶料10日內繳款／追減退料不退工交屋退款，另加5%稅）及變更項目不保固',
+        note: '退掉的建材設備歸建商所有，不可帶走或點交；簽認圖說後不得再要求修改。'
+      }
+    ];
+
+    const QA_LIST = [
+      { qNum: 'Q1', cat: '流程與期限', q: '一定要辦理客變嗎？可以完全不改嗎？', short: '可以完全不改！依標準規劃施工還可領無客變全聯禮券。', a: '可以不改。若買方未申請客變，或於期限內未完成圖說簽認及繳款作業，將視同不辦理客變，並依本案標準規劃施工。' },
+      { qNum: 'Q2', cat: '空間與工法', q: '客服中心展示的建材樣品，會與實際完工完全相同嗎？', short: '樣品僅供參考，天然石材色差、紋路或批次差異屬正常現象。', a: '樣品僅供參考，實際完工後之顏色、紋路、花色及明暗深淺，可能因生產批次、材質特性及現場光源不同而略有差異，均屬正常現象，並以實際出貨為準。' },
+      { qNum: 'Q3', cat: '流程與期限', q: '若未於期限內完成建材選擇，將如何處理？', short: '逾期未選色視同同意依建商標準配置施工，不可再要求變更。', a: '買方如未於本公司指定期限內完成選色，將視同同意依本案標準配置施工，恕不得再要求變更。' },
+      { qNum: 'Q4', cat: '空間與工法', q: '不喜歡原本建材，可否請公司協助更換？', short: '不提供客製訂製或代購，不喜歡僅能辦理「整項追減退款」。', a: '本案不提供客製化訂製服務。如建材設備未符合需求，僅能以追減退款方式辦理，恕不提供點料、代購、完工定位服務或客製安裝服務。' },
+      { qNum: 'Q5', cat: '費用與退款', q: '追減後的材料可以帶回使用嗎？', short: '不可以！退掉的材料所有權仍屬建商，不得領回。', a: '不可以。追減項目之建材及設備，其所有權仍屬本公司，買方不得要求領回或自行處置。' },
+      { qNum: 'Q6', cat: '費用與退款', q: '為何追減僅退料，不退工？', short: '因施工前工序、人力與管理成本已納入整體規劃，故採退料不退工。', a: '追減作業係於施工前辦理，相關施工工序、人力配置、管理成本及工期均已納入整體工程規劃，因此減帳採退料不退工方式計算。' },
+      { qNum: 'Q7', cat: '流程與期限', q: '客變可以修改幾次？', short: '僅受理一次！雙方簽認客變圖後，不得以任何理由要求修改。', a: '客變申請僅受理一次。內容經雙方於客變圖說簽認完成後，不得再以任何理由要求新增、修改或重新變更。' },
+      { qNum: 'Q8', cat: '保固與風險', q: '施工與圖面略有差異，是否屬施工瑕疵？', short: '因結構安全、管線或現場條件所做的合理局部調整，不屬施工瑕疵。', a: '因結構安全、管線配置或現場施工條件所需之合理調整，屬正常工程行為，不構成施工瑕疵或違約。' },
+      { qNum: 'Q9', cat: '保固與風險', q: '客變後是否仍享有房屋保固？', short: '原規劃項目仍享保固；但因客變、追減或自行裝修衍生的損壞不保固。', a: '屬本公司施作範圍之工程，仍依買賣契約辦理保固。惟因客變、追減或後續自行裝修所衍生之結構、防水、管線、隔音、空調或設備損壞，均不列入本公司保固責任範圍。' },
+      { qNum: 'Q10', cat: '空間與工法', q: '浴室為何不得調整格局或設備？', short: '為確保防水層完整與排水效率，浴室不可局部變更，僅能全室追減。', a: '基於防水層完整性、排水坡度與洩水效率考量，浴室恕不接受局部變更。如需變更用途，僅能以整間浴室全室追減方式辦理。' },
+      { qNum: 'Q11', cat: '空間與工法', q: '浴室乾區未設洩水坡度是否為施工問題？', short: '不是！乾區為維持平整美觀未設洩水坡度，有少量殘水屬正常現象。', a: '否。乾區地坪為維持整體美觀與平整性，未另設洩水坡度；使用後若留有少量殘水，屬正常使用現象，非屬施工不良。' },
+      { qNum: 'Q12', cat: '空間與工法', q: '廚房是否可更換品牌或調整位置？', short: '不可以！僅開放廚具面板、檯面與地磚選色，壁磚與設備位置皆不可改。', a: '不可以。基於防火區劃、瓦斯、排煙及機電整體配置考量，廚房格局與設備位置皆不得變更。僅開放廚具面板色系、檯面材質及地磚選色，廚房壁磚由本公司統一配置。' },
+      { qNum: 'Q13', cat: '空間與工法', q: '插座與開關是否可調整？', short: '開關、插座及資訊/電話/電視弱電可調整，但弱電僅留空管不含線材。', a: '僅限開關、插座、資訊、電話及電視弱電點位可調整。新增管路僅預留空管，線材由買方或裝修單位自行配置。' },
+      { qNum: 'Q14', cat: '空間與工法', q: '空調設備可以更換或移位嗎？', short: '冷媒管、排水管與主機位置不可改；交屋後可自行找廠商更換設備。', a: '不接受冷媒管、排水管及主機位置變更。如設備不符需求，買方得於交屋後自行與設備廠商更換，相關費用及責任與本公司無涉。' },
+      { qNum: 'Q15', cat: '費用與退款', q: '什麼是無客變獎勵？', short: '依建商標準規劃未辦理客變者，依坪數贈送 5,000～10,000 元全聯禮券。', a: '為確保施工效率與交屋時程，買方如依標準規劃未辦理客變，本公司將提供無客變獎勵禮券（依坪數 5,000～10,000 元）。' },
+      { qNum: 'Q16', cat: '費用與退款', q: '無客變禮券可否折抵工程款或兌換現金？', short: '不可以！禮券不得折抵工程款、兌換現金或更換等值商品。', a: '不可以。禮券不得折抵工程款、不得兌換現金，亦不得要求更換等值商品。' },
+      { qNum: 'Q17', cat: '費用與退款', q: '客變費用如何計算？', short: '追加「連工帶料」、追減「退料不退工」，皆另加 5% 營業稅，免收管理費。', a: '追加帳以連工帶料計算；追減帳以退料不退工計算。加減帳金額另加計 5%營業稅。除上述費用外，不另行收取管理費。' },
+      { qNum: 'Q18', cat: '裝潢與交屋', q: '交屋後可否再請公司協助修改？', short: '交屋後的任何裝修與管線設備調整，皆由屋主自行處理，與建商無涉。', a: '交屋後之任何裝修、設備變更或管線調整，皆屬買方自行裝修範圍，與本公司工程責任無涉。' },
+      { qNum: 'Q19', cat: '保固與風險', q: '公司為什麼會建議盡量依原規劃居住使用？', short: '原設計經過建築、結構與機電專業整合，穩定度與防水安全性最高。', a: '原建案之格局、管線、建材及設備配置，皆為建築師、結構技師與機電顧問整合後之整體設計成果，已於設計階段充分考量安全性、使用性與施工合理性，整體穩定性與完整度最高。' },
+      { qNum: 'Q20', cat: '保固與風險', q: '客變後會有什麼需要特別注意的地方嗎？', short: '客變會增加管線與防水銜接界面風險，日後維修責任歸屬也較難釐清。', a: '客變屬個人化調整，可能增加管線介面、防水節點及施工銜接風險，後續若發生維修問題，責任歸屬亦較難釐清。' },
+      { qNum: 'Q21', cat: '保固與風險', q: '客變會影響保固嗎？', short: '會！客變調整範圍不適用原設計保固；未變動之原規劃項目仍享保固。', a: '凡屬客變調整範圍之項目，將不適用原設計保固內容；依原規劃施工之項目，則可完整適用本公司保固。' },
+      { qNum: 'Q22', cat: '保固與風險', q: '為什麼原規劃比較耐用、穩定？', short: '原規劃施工流程一致且整體配置，能大幅降低日後滲漏水與管線異常風險。', a: '原規劃施工流程完整、工序一致，材料、設備及施工介面皆為整體配置，相較個別調整，能有效降低日後滲漏水、管線異常等風險。' },
+      { qNum: 'Q23', cat: '裝潢與交屋', q: '如果考量未來轉售，是否建議客變？', short: '若考量未來轉售，建議保留原建案規劃，最符合多數買方需求。', a: '客變內容多屬個人使用需求，若有未來轉售或資產配置之考量，建議盡量保留原建案規劃、建材與設備配置，較能符合多數市場買方之使用習慣與大眾需求。' },
+      { qNum: 'Q24', cat: '流程與期限', q: '如果現在還不確定需求，該怎麼選擇？', short: '建議先依原規劃交屋（領禮券），或僅採追減保留空間彈性，避免過早改壞。', a: '如現階段尚未確定實際使用方式，建議可先依原規劃交屋，或採追減方式保留空間彈性，避免過早客變影響後續裝修彈性。' },
+      { qNum: 'Q25', cat: '流程與期限', q: '什麼情況下比較適合辦理客變？', short: '有明確固定的家庭成員配置或特殊生活習慣時，可於公告範圍內申請。', a: '若屬明確且必要之使用需求，例如固定家庭成員配置或特殊生活習慣，可於公司公告範圍內提出申請，實際仍須經工程單位審查確認。' },
+      { qNum: 'Q26', cat: '流程與期限', q: '公司的立場是鼓勵還是限制客變？', short: '並非禁止，而是基於大型高層建築安全與品質，建議盡量依原規劃居住。', a: '本公司並非禁止客變，而是基於工程安全、施工品質與長期使用考量，原則上建議買方盡量依原規劃居住使用，以降低風險並確保整體品質。' },
+      { qNum: 'Q27', cat: '空間與工法', q: '請問樓層高度多少？', short: 'A、B、C、D、E 棟為 3.4 公尺；F、G、H 棟為 3.5 公尺。', a: 'A、B、C、D、E棟為 3.4 公尺，F、G、H為 3.5 公尺。' },
+      { qNum: 'Q28', cat: '裝潢與交屋', q: '請問可以提供原設備廠商聯絡資訊嗎？', short: '可以，將於「交屋時」提供廠商聯繫資訊供屋主自行接洽。', a: '可以。於交屋時提供廠商聯繫資訊，由買方自行聯繫廠商進行後續購買及安裝作業。' },
+      { qNum: 'Q29', cat: '裝潢與交屋', q: '使照核發後，裝潢廠商可以先至室內丈量尺寸嗎？', short: '不可以！裝潢廠商必須等到「驗、交屋時」才可進場丈量。', a: '不可以。住戶之裝潢廠商須於驗、交屋時才可進場丈量尺寸。' },
+      { qNum: 'Q30', cat: '空間與工法', q: '設計師說現在不先預留管線，之後會很麻煩，可以幫忙多預留嗎？', short: '不可以！建商不提供任何預埋、預留或指定施工工法服務。', a: '不提供預埋、預留或指定施工工法服務，說明書已有明文規範。此類作法可能影響結構安全、消防法規及保固責任，統一不受理。' },
+      { qNum: 'Q31', cat: '空間與工法', q: '我之後想改成中島廚房，現在能先把管線拉過去嗎？', short: '不可以！廚房僅可辦理設備追減，不配合定位或拉管，須交屋後自行裝修。', a: '不可以。廚房屬機電、瓦斯、防火區劃高度整合區域，僅可辦理設備追減，不配合定位或管線調整。後續須於交屋後自行裝修處理。' },
+      { qNum: 'Q32', cat: '裝潢與交屋', q: '為什麼不能帶設計師進場丈量？', short: '施工期間屬工地管制區，為維護職安、工程進度與責任界面，不開放外部進場。', a: '施工期間屬工地管理區域，涉及職安、工序銜接及責任界面，為避免干擾工程進度與安全風險，施工期間不開放外部設計師或廠商進場。' },
+      { qNum: 'Q33', cat: '流程與期限', q: '為什麼很多地方都說「不接受變更」？是不是很不彈性？', short: '大型高層社區涉及結構、防火與交屋時程，故採「選色＋有限度變更」原則。', a: '本案屬大型社區與高層建築，涉及結構安全、防火區劃、機電整合、法規檢討與施工節奏，過度客製反而會增加風險並影響整體品質與交屋時程，因此客變以「選色＋有限度變更」為原則。' },
+      { qNum: 'Q34', cat: '空間與工法', q: '室內可以做成全毛胚嗎？是否有降板區？', short: '可以全毛胚（但廚房防火隔間與防火門不可取消）；本案無降板區，浴廁預留原處。', a: '室內可以做成全毛胚，若廚房有防火區劃之設定，此隔間及防火門扇則不可取消；本案無降板區，浴廁空間會預留在原處。' },
+      { qNum: 'Q35', cat: '流程與期限', q: '如果我沒有請設計師，貴公司可以依照我的需求進行隔間討論及客變嗎？', short: '若要調整格局隔間，必須自行委請設計師建議配置與繪圖，建商無法代客規劃。', a: '如果對於空間有個別需求需要調整，必須委請設計師建議配置及繪圖，本公司無法配合客製辦理。' },
+      { qNum: 'Q36', cat: '裝潢與交屋', q: '我想裝潢時在客廳幾處加裝地插，能不能多留幾塊磚給我供之後裝潢時有預留磚使用？', short: '不可以！所有建材一律不點交留料，無法提供預留備品磚。', a: '不可以，所有的建材一律不點交處理，因現場環境不可控制無法保證建材的保存穩定性，故不點交任何建材。' },
+      { qNum: 'Q37', cat: '空間與工法', q: '可以調整陽台或窗戶大小嗎？', short: '不可以！陽台與窗戶屬於社區建築外觀的一部分，嚴禁變更。', a: '此為社區外觀的一部分，所以不可變更。' },
+      { qNum: 'Q38', cat: '費用與退款', q: '若雙方對金額有爭議，如何處理？', short: '若加減帳金額無法達成共識，一律依主管機關核定竣工圖及買賣契約施作。', a: '將依主管機關最終核定之竣工圖及買賣契約內容施作。' },
+      { qNum: 'Q39', cat: '流程與期限', q: '若本說明書未載明事項，如何處理？', short: '依買賣契約及相關法令辦理，元利建設保有最終解釋權。', a: '未盡事宜，悉依買賣契約及相關法令規定辦理，本公司保有最終解釋權。' }
+    ];
+
+    // =========================================================================
+    // 2. STATE MANAGEMENT
+    // =========================================================================
+    let activeTab = 'overview';
+    let selectedSpaceCategory = '全部';
+    let selectedQACategory = '全部';
+    let currentSearchQuery = '';
+    let checkedItemIds = JSON.parse(localStorage.getItem('yuanli_siji_checklist') || '[]');
+
+    // =========================================================================
+    // 3. INITIALIZATION & RENDERING
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      renderHotTags();
+      renderSpaceCategoryFilters();
+      renderSpaceCards();
+      renderChecklist();
+      updateSummaryPreview();
+      renderQACategoryFilters();
+      renderQAList();
+
+      // Bind Nav Tabs
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          switchTab(btn.dataset.tab);
+        });
+      });
+
+      // Bind Search Input
+      const searchInput = document.getElementById('globalSearchInput');
+      searchInput.addEventListener('input', (e) => {
+        handleGlobalSearch(e.target.value);
+      });
     });
-    H?box(p-3,f-w,q+3,f+w,.06,c2,2.1,wgHigh):box(f-w,p-3,f+w,q+3,.06,c2,2.1,wgHigh);
-    if(k==='w')H?box(p-3,f-w-2,q+3,f+w+2,.05,c2,.88,wgLow):box(f-w-2,p-3,f+w+2,q+3,.05,c2,.88,wgLow);
-  };
-  let cur=a-T;
-  gaps.sort((m,n)=>m[0]-n[0]).forEach(([p,q,k])=>{seg(cur,p,0,WH,c);
-    if(k==='d')seg(p,q,2.1,WH-2.1,c);
-    if(k==='w'){seg(p,q,0,.9,c);seg(p,q,2.1,WH-2.1,c);gl(p,q,.9,1.2);seg(p,q,.88,.04,0x555555)}
-    if(k==='s'){seg(p,q,2.1,WH-2.1,c);gl(p,q,0,2.1);seg((p+q)/2-2,(p+q)/2+2,0,2.1,0x444444)}
-    fr(p,q,k);cur=q});
-  seg(cur,b+T,0,WH,c)}
 
-const DK=0x6b6b6b;
-[[243,670,390,670,DK],[243,670,243,1280,DK],
-[243,1280,1670,1280,DK,[[395,640,'w'],[740,905,'w'],[935,1210,'w'],[1265,1640,'s']]],
-[388,672,578,672,undefined,[[395,490,'d']]],[388,420,388,672],[388,310,585,310],[585,310,585,690],
-[590,470,985,470],[985,470,1170,470,undefined,[[985,1170,'s']]],[1170,470,1245,470],
-[885,480,885,695],[590,690,885,690,undefined,[[700,795,'d']]],
-[895,262,1182,262,undefined,[[940,1140,'w']]],[895,262,895,470],[1182,262,1182,470],
-[1245,300,1245,470],[1245,300,1648,300,DK],[1648,510,1648,1285,DK],
-[1870,260,2040,260,DK],[1870,260,1870,305,DK],[1648,305,1870,305,DK],[2040,260,2040,510,DK,[[340,495,'d']]],[1648,510,2040,510,DK],
-[608,682,608,822,undefined,[[701,809,'d']]],[608,822,652,822],[652,822,652,1280],[652,823,912,823,undefined,[[800,905,'s']]],[912,820,912,1280]
-].forEach(w=>wall(w[0],w[1],w[2],w[3],w[4],w[5]));
+    function switchTab(tabId) {
+      activeTab = tabId;
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        if (btn.dataset.tab === tabId) {
+          btn.className = 'nav-tab active px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition flex items-center gap-2 bg-white text-brand-dark shadow-sm';
+        } else {
+          btn.className = 'nav-tab px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition flex items-center gap-2 text-stone-200 hover:bg-white/10';
+        }
+      });
 
-// structural columns
-[[232,150,388,305],[1643,150,1870,310],[232,1280,385,1465],[605,1285,735,1330],[1612,1295,1668,1465]].forEach(c=>{
-  box(...c,CUT_H,0x8c8c88,0,wgLow);
-  box(...c,WH-CUT_H,0x8c8c88,CUT_H,wgHigh);
-});
+      document.querySelectorAll('.tab-panel').forEach(panel => {
+        panel.classList.add('hidden');
+      });
+      document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+    }
 
-function leaf(x,y,len,th){
-  [[0,CUT_H,wgLow],[CUT_H,2.05-CUT_H,wgHigh]].forEach(([y0,h,grp])=>{
-    const m=new THREE.Mesh(new THREE.BoxGeometry(len*S,h,.04),mat(0xb78a5a));
-    const g=new THREE.Group();m.position.set(len*S/2,y0+h/2,0);g.add(m);g.position.set((x-CX)*S,0,(y-CY)*S);g.rotation.y=th;grp.add(g);
-  });
-}
-leaf(399,676,95,Math.PI/2);leaf(704,694,95,Math.PI/2);leaf(601,703,108,Math.PI);leaf(2036,495,155,Math.PI);
+    // Hot Tags
+    function renderHotTags() {
+      const container = document.getElementById('hotTagsContainer');
+      container.innerHTML = HOT_TAGS.map(tag => `
+        <button onclick="applyHotTag('${tag}')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-brand-gold text-stone-100 hover:text-white border border-white/15 transition">
+          #${tag}
+        </button>
+      `).join('');
+    }
 
-const gr=0xb5b2ab,wd=0xc59a68,wh=0xf4f2ee,cush=0xd9d6cf,or=0xc9814a;
-function lb(w,h,d,x,y,z,c,p){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);m.castShadow=true;p.add(m);return m}
-function place(x,y,rot=0){const g=new THREE.Group();g.position.set((x-CX)*S,0,(y-CY)*S);g.rotation.y=rot;sc.add(g);return g}
-function chair(x,y,rot,c=0xa88360){const g=place(x,y,rot);lb(.42,.05,.42,0,.45,0,c,g);lb(.42,.4,.04,0,.68,-.2,c,g);
-  [[-.18,-.18],[.18,-.18],[-.18,.18],[.18,.18]].forEach(p=>lb(.04,.45,.04,p[0],.22,p[1],0x4a3a2c,g))}
-function plant(x,y,s=1,y0=0){const g=place(x,y);g.position.y=y0;const pot=new THREE.Mesh(new THREE.CylinderGeometry(.16*s,.12*s,.28*s,16),mat(0xe8e4dc));pot.position.y=.14*s;pot.castShadow=true;g.add(pot);
-  for(let i=0;i<7;i++){const a=i/7*6.283,r=.12*s;const l=new THREE.Mesh(new THREE.SphereGeometry(.17*s,10,8),mat(i%2?0x3f7a35:0x5a9444));
-   l.scale.set(.7,1.3,.35);l.position.set(Math.cos(a)*r,.5*s+(i%3)*.08,Math.sin(a)*r);l.rotation.set(Math.sin(a)*.5,-a,Math.cos(a)*.5);l.castShadow=true;g.add(l)}}
-function doors(x1,x2,y1,y2,h,n,y0=0,c=0x8a7050){for(let i=1;i<n;i++){const x=x1+(x2-x1)*i/n;box(x-1.5,y1,x+1.5,y2,h,c,y0+.02)}}
-function vdoors(x1,x2,y1,y2,h,n,y0=0,c=0x8a7050){for(let i=1;i<n;i++){const y=y1+(y2-y1)*i/n;box(x1,y-1.5,x2,y+1.5,h,c,y0+.02)}}
+    function applyHotTag(tag) {
+      const input = document.getElementById('globalSearchInput');
+      input.value = tag;
+      handleGlobalSearch(tag);
+    }
 
-// 主臥房
-box(405,910,645,1140,.28,wd);box(410,915,640,1135,.22,0xe9e6e0,.28);box(410,915,585,1135,.06,0xaaa6a0,.5);
-box(640,910,650,1140,.9,0x9a7a52);box(585,945,635,1015,.12,wh,.5);box(585,1035,635,1110,.12,wh,.5);
-box(252,685,328,1255,2.3,0xdcc7a5);vdoors(326,332,685,1255,2.25,5,0,0x8a7050);
-box(597,845,650,900,.5,wd);
-box(597,1150,650,1250,.04,wd,.72);box(597,1150,607,1160,.72,0x7a5a38);box(640,1240,650,1250,.72,0x7a5a38);chair(562,1200,-Math.PI/2,0x777777);
+    // =========================================================================
+    // 4. GLOBAL SEARCH ENGINE
+    // =========================================================================
+    function escapeRegExp(str) {
+      return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
 
-// 多功能房
-box(668,835,750,960,.05,wd,.72);box(668,835,678,845,.72,0x7a5a38);box(740,835,750,845,.72,0x7a5a38);box(668,950,678,960,.72,0x7a5a38);
-box(668,960,745,1020,.7,wd,1.4);box(668,1025,715,1135,2.0,0xd9c3a0);vdoors(668,715,1025,1135,2.0,2);
-chair(778,915,-Math.PI/2,0x777777);
-box(668,1140,905,1250,.35,wd);box(672,1144,901,1246,.15,0x9b9893,.35);
+    function highlightText(text, query) {
+      if (!query) return text;
+      const regex = new RegExp(`(${escapeRegExp(query)})`, 'gi');
+      return text.replace(regex, '<mark class="search-hl">$1</mark>');
+    }
 
-// 書房
-box(922,812,968,1250,2.1,wd);vdoors(922,968,812,1250,2.1,5);
-box(1095,880,1170,1250,.05,wd,.72);box(1095,880,1105,890,.72,0x7a5a38);box(1095,1240,1105,1250,.72,0x7a5a38);box(1160,880,1170,890,.72,0x7a5a38);box(1160,1240,1170,1250,.72,0x7a5a38);
-box(1110,950,1155,1000,.02,0x222222,.77);box(1148,950,1153,1000,.24,0x333333,.77);
-box(1035,952,1088,1010,.45,0x8a8a86);chair(1062,1158,Math.PI/2,0x777777);
+    function handleGlobalSearch(rawQuery) {
+      const query = rawQuery.trim();
+      currentSearchQuery = query;
+      const section = document.getElementById('globalSearchSection');
+      const clearBtn = document.getElementById('clearSearchBtn');
 
-// 客廳
-box(1185,880,1310,1240,.25,gr);box(1195,1120,1405,1240,.25,gr);
-[[885,1000],[1000,1115]].forEach(p=>box(1215,p[0],1310,p[1],.2,cush,.25));box(1215,1125,1400,1235,.2,cush,.25);
-box(1185,880,1215,1240,.5,gr,.25);box(1215,1210,1405,1240,.45,gr,.25);
-[[1225,905],[1225,1150]].forEach(p=>box(p[0],p[1],p[0]+36,p[1]+55,.32,or,.3));
-box(1345,955,1420,1065,.35,0xc9a574);
-box(1580,812,1640,955,.45,wd);box(1580,955,1640,1180,.45,wd);box(1622,960,1630,1175,.7,0x111111,.7);
+      if (!query) {
+        section.classList.add('hidden');
+        clearBtn.classList.add('hidden');
+        return;
+      }
 
-// 餐廳
-box(1320,538,1522,640,.05,wd,.72);[[1325,543],[1507,543],[1325,625],[1507,625]].forEach(p=>box(p[0],p[1],p[0]+10,p[1]+12,.72,0x7a5a38));
-[[1378,515],[1460,505]].forEach(p=>chair(p[0],p[1],0));[[1378,665],[1460,665]].forEach(p=>chair(p[0],p[1],Math.PI));
+      clearBtn.classList.remove('hidden');
+      section.classList.remove('hidden');
+      document.getElementById('searchQueryDisplay').textContent = query;
 
-// 廚房
-box(1080,595,1315,700,.88,wh);box(1080,595,1315,700,.04,0xd8d4cb,.88);box(1262,385,1315,700,1.1,wh);box(1262,385,1315,700,.04,0xd8d4cb,1.1);
-box(1095,607,1185,688,.01,0x888888,.92);cyl(1140,612,4,4,.25,0xaaaaaa,.9);box(1195,610,1250,685,.01,0x555555,.92);
-[[1155,737],[1235,740]].forEach(p=>{cyl(p[0],p[1],20,20,.06,0xa88360,.62);cyl(p[0],p[1],4,4,.6,0x333333)});
-box(895,485,965,598,.88,0xe0ddd6);cyl(930,515,16,16,.03,0x222222,.88);cyl(930,575,16,16,.03,0x222222,.88);
-box(892,620,975,695,1.8,0xdcdcdc);box(897,625,901,690,.5,0x888888,.9);
-box(1262,312,1600,385,2.4,0xcaa578);doors(1262,1600,312,385,2.38,4);
-box(1645,312,1842,352,.5,0xcaa578,.25);box(1645,312,1842,352,.6,0xcaa578,1.6);doors(1645,1842,312,352,.5,2,.25);
-box(1885,262,2030,345,.45,0xc9b9a0);box(1700,495,2020,508,1.8,'glass',.3);
+      const lowerQ = query.toLowerCase();
+      const results = [];
 
-// 浴廁
-function toilet(x,y,rot){const g=place(x,y,rot);lb(.4,.4,.5,0,.2,0,wh,g);lb(.4,.35,.18,0,.6,-.28,wh,g)}
-function sink(x1,y1,x2,y2){box(x1,y1,x2,y2,.8,0xe8e4dc);box(x1,y1,x2,y2,.04,wh,.8);box(x1+6,y1+10,x2-6,y2-10,.01,0xbbbbbb,.84)}
-box(398,315,562,395,.55,wh);box(408,325,552,385,.02,0xbbbbbb,.55);
-toilet(520,540,-Math.PI/2);sink(500,590,560,665);toilet(818,530,-Math.PI/2);sink(812,592,865,665);
-box(388,486,578,490,2.0,'glass');box(686,480,690,665,2.0,'glass');
+      // Search in Space Items
+      SPACE_ITEMS.forEach(item => {
+        const fullText = `${item.category} ${item.title} ${item.canDo.join(' ')} ${item.cannotDo.join(' ')} ${item.plainTip}`;
+        if (fullText.toLowerCase().includes(lowerQ)) {
+          results.push({
+            type: '空間規範',
+            badgeClass: 'bg-brand-dark text-white',
+            title: `${item.category}｜${item.title}`,
+            snippet: `【提醒】${item.plainTip} ／ 【限制】${item.cannotDo[0] || ''}`,
+            actionLabel: '前往空間查詢器查看 ➔',
+            onClick: `jumpToSpace('${item.category}')`
+          });
+        }
+      });
 
-// 陽台綠植
-plant(1130,315,1.7);plant(1295,1405,1.8);plant(1365,1405,1.8);plant(1287,437,.8,1.1);
+      // Search in QA List
+      QA_LIST.forEach(qa => {
+        const fullText = `${qa.qNum} ${qa.cat} ${qa.q} ${qa.short} ${qa.a}`;
+        if (fullText.toLowerCase().includes(lowerQ)) {
+          results.push({
+            type: `${qa.qNum} 常見問答`,
+            badgeClass: 'bg-brand-gold text-white',
+            title: qa.q,
+            snippet: `白話結論：${qa.short}（官方回答：${qa.a}）`,
+            actionLabel: '前往 Q&A 列表定位 ➔',
+            onClick: `jumpToQA('${qa.qNum}')`
+          });
+        }
+      });
 
-// ===== 細部與照明 =====
-R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=.8;
-const gnd=new THREE.Mesh(new THREE.PlaneGeometry(80,80),mat(dark?0x35302a:0xcdc6ba,1));gnd.rotation.x=-Math.PI/2;gnd.position.y=-.12;gnd.receiveShadow=true;sc.add(gnd);
-const PLS=[];function plight(x,y,c=0xffd9a0){const l=new THREE.PointLight(c,0,9);l.position.set((x-CX)*S,2.2,(y-CY)*S);sc.add(l);PLS.push({l,x,y})}
-[[1421,589],[1450,1000],[430,1000],[780,1000],[1050,1000],[1800,420],[1080,560],[480,500],[740,590],[1040,380],[1450,1380],[1330,430]].forEach(p=>plight(...p));
-
-// 地毯
-box(1270,900,1520,1140,.015,0x8f8b84,0,sc,1);box(1278,908,1512,1132,.016,0xa29e96,0,sc,1);box(340,880,560,1175,.015,0xb9b3a6,0,sc,1);
-
-// 窗簾
-function curtain(x1,x2,y,c=0xe7e2d8){for(let x=x1,i=0;x<x2;x+=14,i++)box(x,y+(i%2?0:6),x+13,y+(i%2?6:12),2.3,c,.02)}
-curtain(395,640,1252);curtain(935,1205,1250);curtain(1265,1635,1250);box(395,1248,640,1252,.04,0x666666,2.3);box(935,1246,1205,1250,.04,0x666666,2.3);box(1265,1246,1635,1250,.04,0x666666,2.3);
-
-// 發光吊燈
-[[1360,589],[1421,589],[1482,589]].forEach(p=>{
-  cyl(p[0],p[1],1.5,1.5,.8,0x333333,1.65);
-  cyl(p[0],p[1],22,22,.22,lampShadeMat,1.5);
-  cyl(p[0],p[1],14,14,.03,lampBulbMat,1.48);
-});
-[[1155,648],[1235,648]].forEach(p=>{
-  cyl(p[0],p[1],1.5,1.5,.8,0x333333,1.65);
-  cyl(p[0],p[1],16,16,.2,lampShadeMat,1.5);
-  cyl(p[0],p[1],10,10,.03,lampBulbMat,1.48);
-});
-
-// 餐桌擺設
-[[1360,560],[1421,560],[1482,560],[1360,618],[1421,618],[1482,618]].forEach(p=>{cyl(p[0],p[1],15,15,.02,0xffffff,.77);cyl(p[0]+22,p[1]-6,5,5,.08,0xe8e0d0,.77)});
-cyl(1421,589,6,6,.16,0xcfe6e8,.77);plant(1421,589,.35,.77);
-
-// 臥房與發光床頭燈
-box(415,918,585,1132,.04,0xc7c2ba,.55);box(640,905,652,1145,1.1,0x8a6a45);box(628,880,642,892,.06,0xf2d9a0,.5);
-cyl(623,872,9,9,.26,lampShadeMat,.5);cyl(623,872,5,5,.5,0x555555);
-box(600,1155,646,1190,.015,0xe8f0f4,.77);box(644,1160,650,1245,.9,'glass',.78);
-
-// 書房/多功能房小物
-[[1100,1140,0xb34a3a],[1100,1150,0x3a6aa0],[1100,1160,0xd6b25a]].forEach(b=>box(b[0],b[1],b[0]+30,b[1]+8,.05,b[2],.77));
-cyl(1150,1215,7,7,.1,0xffffff,.77);cyl(1130,920,8,8,.35,0x333333,.77);box(1112,915,1150,921,.03,0x333333,1.1);
-box(690,850,730,900,.02,0x222222,.77);box(725,852,730,898,.24,0x333333,.77);box(1590,830,1625,880,.02,0x3a3a3a,.46);
-
-// 客廳/電視牆
-box(1616,970,1621,1170,.9,0x1a1a1a,.68);
-[1195,1380].forEach(x=>{[880,1225].forEach(y=>box(x,y,x+8,y+8,.1,0x5a4630,.0))});
-plant(1388,1010,.4,.35);cyl(1388,1010,22,22,.02,0xd9d3c6,.35);
-
-// 廚房小物
-cyl(1250,640,10,10,.09,0xcfd0cc,.92);box(1200,690,1240,696,.02,0x222222,.9);cyl(1285,520,22,14,.06,0xd9a867,1.1);
-cyl(975,540,6,6,.17,0xaaaaaa,.88);box(895,700,975,704,.8,0xffffff,.88);
-
-// 玄關鞋子
-[1665,1700,1735,1770,1805,1840].forEach((x,i)=>{box(x,395,x+18,430,.08,i%2?0x222222:0x8a5a43,0)});
-box(2030,430,2036,442,.1,0x666666,1.0);box(1900,420,2000,470,.015,0x6b5a48,0,sc,1);
-
-// 浴廁細部
-cyl(550,345,3,3,.9,0xaaaaaa,.55);box(540,350,565,356,.06,0xaaaaaa,1.35);cyl(540,350,12,12,.03,0xcccccc,1.4);
-box(590,520,596,526,.06,0xaaaaaa,1.9);cyl(632,520,10,10,.03,0xcccccc,1.9);cyl(632,520,2,2,1.9,0xaaaaaa,0);
-cyl(632,655,6,6,.01,0x555555,.0);cyl(500,640,6,6,.01,0x555555,0);
-box(503,590,558,594,.7,'glass',1.15);box(815,592,863,596,.7,'glass',1.15);
-box(380,500,386,560,.04,0xaaaaaa,1.0);box(880,560,886,620,.04,0xaaaaaa,1.0);
-
-// 陽台欄杆（固定全高於 wgLow）
-(function(){const h=WH/2,t=1.6;
- [[1250-t,1290,1250+t,1474],[1665-t,1290,1665+t,1474],[1250-t,1474-t*2,1665+t,1474]].forEach(b=>{
-   box(b[0],b[1],b[2],b[3],h,'glass',0,wgLow);
-   box(b[0]-1.5,b[1],b[2]+1.5,b[3],.05,0x4a4a4a,h,wgLow);
-   box(b[0]-1.5,b[1],b[2]+1.5,b[3],.05,0x4a4a4a,0,wgLow)});
- [[1250,1290],[1665,1290],[1250,1472],[1665,1472]].forEach(p=>box(p[0]-2.5,p[1]-2.5,p[0]+2.5,p[1]+2.5,h,0x4a4a4a,0,wgLow));
-})();
-
-// 空間名稱標籤
-const labs=new THREE.Group();sc.add(labs);
-function label(t,x,y){const c=document.createElement('canvas');c.width=256;c.height=80;const g=c.getContext('2d');
-  g.fillStyle='rgba(30,26,22,.78)';g.fillRect(4,8,248,64);g.fillStyle='#fff';g.font='bold 38px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(t,128,41);
-  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));
-  s.scale.set(1.7,.53,1);s.position.set((x-CX)*S,2.9,(y-CY)*S);s.renderOrder=9;s.userData.room=t;labs.add(s)}
-[['主臥房',470,1000],['主浴廁',480,590],['公共浴廁',740,590],['開放廚房',1030,560],['後陽台',1040,380],['多功能房',790,1000],['書房',1030,1060],['客廳',1470,1000],['餐廳',1440,760],['玄關',1800,420],['前陽台',1460,1380]].forEach(l=>label(...l));
-
-// controls & 區域定義
-const $=id=>document.getElementById(id);
-let night=false,focus=null;
-const RM=[['主臥房',243,682,650,1285],['主浴廁',388,305,588,675],['公共浴廁',588,468,892,696],['後陽台',888,250,1192,470],['開放廚房',885,470,1322,706],['多功能房',652,823,912,1285],['書房',912,812,1190,1285],['客廳',1190,812,1650,1290],['餐廳',1245,296,1650,812],['玄關',1648,250,2045,515],['前陽台',1245,1290,1670,1480]];
-
-// ===== 動態 3D 尺寸標註 & 區域範圍框 =====
-const dims=new THREE.Group();sc.add(dims);
-function clearDims(){
-  while(dims.children.length){
-    const o=dims.children.pop();
-    if(o.geometry)o.geometry.dispose();
-    if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}
-  }
-}
-function addDimLine(x1,y1,x2,y2,offX,offY,prefix='',alwaysTop=false){
-  const lenCm=Math.round(Math.hypot(x2-x1,y2-y1)*S*100);
-  const labelStr=`${prefix}${lenCm} cm`;
-  const ax=(x1+offX-CX)*S,az=(y1+offY-CY)*S;
-  const bx=(x2+offX-CX)*S,bz=(y2+offY-CY)*S;
-  const ox=(x1-CX)*S,oz=(y1-CY)*S,px=(x2-CX)*S,pz=(y2-CY)*S;
-  const y=.045;
-  const lineMat=new THREE.LineBasicMaterial({color:0xc93b2b,depthTest:!alwaysTop});
-  const extMat=new THREE.LineBasicMaterial({color:0xc93b2b,transparent:true,opacity:.5,depthTest:!alwaysTop});
-  const addL=(p1,p2,m)=>{const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([p1,p2]),m);if(alwaysTop)l.renderOrder=7;dims.add(l)};
-  addL(new THREE.Vector3(ax,y,az),new THREE.Vector3(bx,y,bz),lineMat);
-  addL(new THREE.Vector3(ox,y,oz),new THREE.Vector3(ax,y,az),extMat);
-  addL(new THREE.Vector3(px,y,pz),new THREE.Vector3(bx,y,bz),extMat);
-  const ang=Math.atan2(bz-az,bx-ax)+Math.PI/4,tk=.13;
-  [[ax,az],[bx,bz]].forEach(([tx,tz])=>{
-    addL(new THREE.Vector3(tx-Math.cos(ang)*tk,y,tz-Math.sin(ang)*tk),new THREE.Vector3(tx+Math.cos(ang)*tk,y,tz+Math.sin(ang)*tk),lineMat);
-  });
-  const c=document.createElement('canvas');c.width=260;c.height=64;const g=c.getContext('2d');
-  g.fillStyle='rgba(255,250,245,.95)';g.fillRect(4,6,252,52);
-  g.strokeStyle='#c93b2b';g.lineWidth=3;g.strokeRect(4,6,252,52);
-  g.fillStyle='#b8291a';g.font='bold 28px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(labelStr,130,33);
-  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));
-  sp.scale.set(1.45,.36,1);sp.position.set((ax+bx)/2,.22,(az+bz)/2);sp.renderOrder=8;
-  dims.add(sp);
-}
-function renderDims(){
-  clearDims();
-  if(!focus){
-    addDimLine(243,1280,1670,1280,0,245);   // 下側主外牆總長
-    addDimLine(1250,1474,1665,1474,0,65);   // 前陽台面寬
-    addDimLine(243,262,1648,262,0,-75);     // 上側主建築總寬
-    addDimLine(1648,260,2040,260,0,-75);    // 右上玄關凸出寬度
-    addDimLine(243,262,243,1280,-85,0);     // 左側總深
-    addDimLine(2040,260,2040,510,85,0);     // 右側玄關外牆深
-    addDimLine(1648,510,1648,1285,85,0);    // 右側客廳外牆深
-  }else{
-    const r=RM.find(q=>q[0]===focus);
-    if(r){
-      const [,x1,y1,x2,y2]=r;
-      const bx1=(x1-CX)*S,bz1=(y1-CY)*S,bx2=(x2-CX)*S,bz2=(y2-CY)*S,y=.042;
-      const boxPts=[
-        new THREE.Vector3(bx1,y,bz1),new THREE.Vector3(bx2,y,bz1),
-        new THREE.Vector3(bx2,y,bz2),new THREE.Vector3(bx1,y,bz2),
-        new THREE.Vector3(bx1,y,bz1)
+      // Search in Principles & Key Numbers
+      const coreRules = [
+        { title: '原則一：選色＋整項追減，退料不退工、材料不能帶走', snippet: '客變以建材選色為主並搭配有限度變更，不提供客製訂製或點料。追減建材所有權仍屬建商。', tab: 'overview' },
+        { title: '原則二：客變僅限一次、約定日前 20 日交圖、不改領全聯禮券', snippet: '客變申請僅受理一次，簽認後不可更改；完全不改依坪數贈送 5,000～10,000 元全聯禮券（不可折現）。', tab: 'overview' },
+        { title: '原則三：追加連工帶料10日內繳款、追減退料不退工交屋退款、另加5%營業稅', snippet: '免收管理費。凡客變、追減或自行裝修衍生之結構、管線、防水、隔音、空調或設備損壞，不列入建商保固。', tab: 'overview' },
+        { title: '廚具設備品牌優化調整：龍頭改日本 KVK、部分洗碗機改 Panasonic', snippet: '廚具冷熱龍頭由 Grohe 調整為日本 KVK；洗碗機由 Bosch 及 Rinnai 調整為部分戶型 Panasonic、Rinnai 維持原規劃。', tab: 'overview' }
       ];
-      const outline=new THREE.Line(new THREE.BufferGeometry().setFromPoints(boxPts),new THREE.LineBasicMaterial({color:0xd97724,transparent:true,opacity:.75,depthTest:false}));
-      outline.renderOrder=6;
-      dims.add(outline);
-      addDimLine(x1,y2,x2,y2,0,34,'寬 ',true);
-      addDimLine(x2,y1,x2,y2,34,0,'長 ',true);
+
+      coreRules.forEach(rule => {
+        if (`${rule.title} ${rule.snippet}`.toLowerCase().includes(lowerQ)) {
+          results.push({
+            type: '核心原則',
+            badgeClass: 'bg-emerald-700 text-white',
+            title: rule.title,
+            snippet: rule.snippet,
+            actionLabel: '查看白話懶人包 ➔',
+            onClick: `switchTab('${rule.tab}'); clearGlobalSearch();`
+          });
+        }
+      });
+
+      document.getElementById('searchCountDisplay').textContent = results.length;
+      const listEl = document.getElementById('globalSearchResultsList');
+
+      if (results.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-8 text-stone-500 text-sm">
+            找不到與「<strong>${query}</strong>」相符的內容，建議嘗試搜尋：<em>退料不退工、全聯禮券、保固、廚房、浴室、插座、KVK、樓高</em>。
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = results.map(r => `
+        <div class="p-3.5 rounded-xl bg-brand-cream border border-stone-200 hover:border-brand-gold transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold ${r.badgeClass}">${r.type}</span>
+              <h4 class="font-bold text-brand-dark text-sm sm:text-base">${highlightText(r.title, query)}</h4>
+            </div>
+            <p class="text-xs sm:text-sm text-stone-700 leading-relaxed">${highlightText(r.snippet, query)}</p>
+          </div>
+          <button onclick="${r.onClick}" class="shrink-0 self-start sm:self-center px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-brand-dark hover:text-white text-xs font-semibold text-brand-dark transition">
+            ${r.actionLabel}
+          </button>
+        </div>
+      `).join('');
     }
-  }
-}
 
-// 計算各空間長寬與坪數
-const roomStats={};
-let totalM2=0;
-RM.forEach(([name,x1,y1,x2,y2])=>{
-  const wM=(x2-x1)*S,dM=(y2-y1)*S,m2=wM*dM;
-  totalM2+=m2;
-  roomStats[name]={wCm:Math.round(wM*100),dCm:Math.round(dM*100),m2:m2.toFixed(1),ping:(m2*0.3025).toFixed(1)};
-});
-function getSummaryText(){
-  if(!focus)return`全戶概算：約 ${(totalM2*0.3025).toFixed(1)} 坪（${totalM2.toFixed(1)} m²）`;
-  const s=roomStats[focus];
-  return`${focus}：約 ${s.wCm} × ${s.dCm} cm ｜ 約 ${s.ping} 坪（${s.m2} m²）`;
-}
-function updateInfo(){$('info').textContent=getSummaryText()}
-
-const V=new THREE.Vector3();
-function roomOf(m){m.getWorldPosition(V);const px=V.x/S+CX,py=V.z/S+CY;for(const r of RM)if(px>=r[1]&&px<=r[3]&&py>=r[2]&&py<=r[4])return r[0];return null}
-sc.updateMatrixWorld(true);
-
-const meshes=[];
-sc.traverse(o=>{
-  if(o.isMesh&&o!==gnd){
-    const m0=o.material;
-    const mDay=m0.clone();mDay.color.multiplyScalar(.28);if(mDay.emissive)mDay.emissiveIntensity*=.15;
-    const mNight=m0.clone();mNight.color.multiplyScalar(.16);if(mNight.emissive)mNight.emissiveIntensity*=.15;
-    o.userData={m0,mDay,mNight,room:roomOf(o)};
-    meshes.push(o);
-  }
-});
-
-function apply(){
-  sc.background.set(night?0x0a0e1a:(dark?0x25221e:0xd8d2c7));
-  hemi.color.set(night?0x6a7aa8:0xfff4e6);hemi.groundColor.set(night?0x1a1c28:0x8a7a6a);hemi.intensity=night?.2:.5;
-  d.color.set(night?0x8fa3d8:0xfff0dd);d.intensity=night?.2:.9;
-  gnd.material.color.set(night?0x161a24:(dark?0x35302a:0xcdc6ba));R.toneMappingExposure=night?1.25:.8;
-  lampShadeMat.emissiveIntensity=night?1.35:.12;
-  lampBulbMat.emissiveIntensity=night?2.4:.25;
-
-  meshes.forEach(m=>{
-    const on=!focus||m.userData.room===focus;
-    m.material=on?m.userData.m0:(night?m.userData.mNight:m.userData.mDay);
-  });
-  PLS.forEach(p=>{const r=RM.find(q=>p.x>=q[1]&&p.x<=q[3]&&p.y>=q[2]&&p.y<=q[4]);const on=!focus||(r&&r[0]===focus);p.l.intensity=!on?0:(night?1.2:.1)});
-  document.querySelectorAll('#rooms button').forEach(b=>b.classList.toggle('on',(b.dataset.r||null)===focus));
-  $('dn').textContent=night?'☀ 白天':'🌙 夜晚';$('dn').classList.toggle('on',night);
-  updateInfo();
-  renderDims();
-}
-
-function pick(n,keepCam=false){
-  focus=n;
-  if(!keepCam){
-    const r=RM.find(q=>q[0]===n);
-    const nt=r?new THREE.Vector3(((r[1]+r[3])/2-CX)*S,0,((r[2]+r[4])/2-CY)*S):new THREE.Vector3(0,0,0);
-    const curTgt=goalTgt||ctl.target;
-    const curPos=goalPos||cam.position;
-    const offset=nt.clone().sub(curTgt);
-    flyTo(curPos.clone().add(offset),nt);
-  }
-  apply();
-}
-
-[['全部',null],...RM.map(r=>[r[0],r[0]])].forEach(([t,n])=>{const b=document.createElement('button');b.textContent=t;if(n)b.dataset.r=n;b.onclick=()=>pick(n);$('rooms').appendChild(b)});
-$('dn').onclick=()=>{night=!night;apply()};
-apply();
-
-// ===== 點擊 3D 地板或空間名稱標籤直接聚焦 =====
-const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
-let downX=0,downY=0,downTime=0;
-cv.addEventListener('pointerdown',e=>{downX=e.clientX;downY=e.clientY;downTime=performance.now()});
-cv.addEventListener('pointerup',e=>{
-  if(panMode)return;
-  if(Math.hypot(e.clientX-downX,e.clientY-downY)>6||performance.now()-downTime>350)return;
-  const rect=cv.getBoundingClientRect();
-  ptr.x=((e.clientX-rect.left)/rect.width)*2-1;
-  ptr.y=-((e.clientY-rect.top)/rect.height)*2+1;
-  ray.setFromCamera(ptr,cam);
-  if(labs.visible){
-    const hitLab=ray.intersectObjects(labs.children,false);
-    if(hitLab.length){pick(hitLab[0].object.userData.room);return;}
-  }
-  const hitFloor=ray.intersectObjects(floorGroup.children,false);
-  if(hitFloor.length){
-    const pt=hitFloor[0].point;
-    const px=pt.x/S+CX,py=pt.z/S+CY;
-    const found=RM.find(r=>px>=r[1]&&px<=r[3]&&py>=r[2]&&py<=r[4]);
-    if(found){pick(found[0]);return;}
-  }
-  if(focus)pick(null);
-});
-
-// ===== 平移功能 =====
-let panMode=false;
-$('mode').onclick=e=>{
-  panMode=!panMode;
-  ctl.mouseButtons.LEFT=panMode?THREE.MOUSE.PAN:THREE.MOUSE.ROTATE;
-  ctl.touches.ONE=panMode?THREE.TOUCH.PAN:THREE.TOUCH.ROTATE;
-  e.target.textContent=panMode?'✋ 模式:平移':'✋ 模式:旋轉';
-  e.target.classList.toggle('on',panMode);
-  $('t').textContent=panMode?'單指/左鍵拖曳平移 ・ 滾輪縮放':'拖曳旋轉 ・ 右鍵/雙指平移 ・ 滾輪縮放';
-};
-
-function panStep(dx,dz){
-  const curTgt=goalTgt||ctl.target;
-  const curPos=goalPos||cam.position;
-  const fwd=new THREE.Vector3();
-  cam.getWorldDirection(fwd);
-  fwd.y=0;
-  if(fwd.lengthSq()<1e-5)fwd.set(0,0,-1);
-  fwd.normalize();
-  const right=new THREE.Vector3().crossVectors(fwd,new THREE.Vector3(0,1,0)).normalize();
-  const dist=curPos.distanceTo(curTgt);
-  const step=Math.max(.55,dist*.12);
-  const delta=new THREE.Vector3().addScaledVector(right,dx*step).addScaledVector(fwd,-dz*step);
-  flyTo(curPos.clone().add(delta),curTgt.clone().add(delta));
-}
-$('pl').onclick=()=>panStep(-1,0);
-$('pr').onclick=()=>panStep(1,0);
-$('pu').onclick=()=>panStep(0,-1);
-$('pd').onclick=()=>panStep(0,1);
-
-addEventListener('keydown',e=>{
-  if($('printModal').classList.contains('open')){
-    if(e.key==='Escape')$('printModal').classList.remove('open');
-    return;
-  }
-  if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')panStep(-1,0);
-  else if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')panStep(1,0);
-  else if(e.key==='ArrowUp'||e.key==='w'||e.key==='W')panStep(0,-1);
-  else if(e.key==='ArrowDown'||e.key==='s'||e.key==='S')panStep(0,1);
-});
-
-function dolly(f){
-  const curTgt=goalTgt||ctl.target;
-  const curPos=goalPos||cam.position;
-  const v=curPos.clone().sub(curTgt).multiplyScalar(f);
-  flyTo(curTgt.clone().add(v),curTgt);
-}
-function rot(a){
-  const curTgt=goalTgt||ctl.target;
-  const curPos=goalPos||cam.position;
-  const v=curPos.clone().sub(curTgt);const c=Math.cos(a),s=Math.sin(a);
-  flyTo(new THREE.Vector3(curTgt.x+v.x*c-v.z*s,curPos.y,curTgt.z+v.x*s+v.z*c),curTgt);
-}
-$('l').onclick=()=>rot(-.35);$('r').onclick=()=>rot(.35);
-$('zi').onclick=()=>dolly(.8);$('zo').onclick=()=>dolly(1.25);
-$('auto').onclick=e=>{ctl.autoRotate=!ctl.autoRotate;e.target.classList.toggle('on',ctl.autoRotate)};ctl.autoRotateSpeed=1.5;
-
-let full=true;
-$('wall').onclick=e=>{
-  full=!full;
-  wgHigh.visible=full;
-  e.target.textContent=full?'牆體:全高':'牆體:矮牆';
-  e.target.classList.toggle('on',full);
-};
-
-$('dimBtn').onclick=e=>{dims.visible=!dims.visible;e.target.classList.toggle('on',dims.visible)};
-$('lab').onclick=e=>{labs.visible=!labs.visible;e.target.classList.toggle('on',labs.visible)};
-
-$('eye').onclick=()=>{
-  ctl.maxPolarAngle=Math.PI*.85;
-  const r=RM.find(q=>q[0]===(focus||'客廳'));
-  const cx=((r[1]+r[3])/2-CX)*S,cz=((r[2]+r[4])/2-CY)*S;
-  flyTo(new THREE.Vector3(cx,1.65,cz+1.8),new THREE.Vector3(cx,1.25,cz-.6));
-};
-
-$('top').onclick=()=>{ctl.maxPolarAngle=Math.PI/2.03;flyTo(new THREE.Vector3(0,24,.05),new THREE.Vector3(0,0,0))};
-$('iso').onclick=()=>iso(false);
-
-// ===== 預覽列印功能 =====
-let lastSnapUrl='';
-$('printBtn').onclick=()=>{
-  ctl.update();
-  R.render(sc,cam);
-  lastSnapUrl=cv.toDataURL('image/png');
-  $('printImg').src=lastSnapUrl;
-
-  const now=new Date();
-  const dateStr=`${now.getFullYear()}/${String(now.getMonth()+1).padStart(2,'0')}/${String(now.getDate()).padStart(2,'0')}`;
-  $('psMeta').innerHTML=`檢視區域：<strong>${focus||'全戶配置'}</strong><br>製表日期：${dateStr}`;
-  $('psSummary').textContent=getSummaryText();
-
-  const tbody=$('psBody');
-  tbody.innerHTML='';
-  RM.forEach(([name])=>{
-    const s=roomStats[name];
-    const tr=document.createElement('tr');
-    if(focus===name)tr.className='hl';
-    tr.innerHTML=`<td>${name}</td><td>${s.wCm} × ${s.dCm} cm</td><td>${s.m2} m²</td><td>約 ${s.ping} 坪</td>`;
-    tbody.appendChild(tr);
-  });
-  const totalTr=document.createElement('tr');
-  totalTr.style.fontWeight='700';
-  totalTr.style.background='#f7f3ec';
-  totalTr.innerHTML=`<td>全戶合計（概算）</td><td>—</td><td>${totalM2.toFixed(1)} m²</td><td>約 ${(totalM2*0.3025).toFixed(1)} 坪</td>`;
-  tbody.appendChild(totalTr);
-
-  $('printModal').classList.add('open');
-};
-$('closePrintBtn').onclick=()=>$('printModal').classList.remove('open');
-$('printModal').onclick=e=>{if(e.target===$('printModal'))$('printModal').classList.remove('open')};
-$('doPrintBtn').onclick=()=>window.print();
-$('dlImgBtn').onclick=()=>{
-  if(!lastSnapUrl)return;
-  const a=document.createElement('a');
-  a.href=lastSnapUrl;
-  a.download=`平面配置3D_${focus||'全戶'}.png`;
-  a.click();
-};
-
-function rs(){R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
-addEventListener('resize',rs);rs();
-
-(function a(){
-  requestAnimationFrame(a);
-  if(goalPos&&goalTgt){
-    cam.position.lerp(goalPos,.12);
-    ctl.target.lerp(goalTgt,.12);
-    if(cam.position.distanceTo(goalPos)<.01&&ctl.target.distanceTo(goalTgt)<.01){
-      cam.position.copy(goalPos);ctl.target.copy(goalTgt);
-      goalPos=null;goalTgt=null;
+    function clearGlobalSearch() {
+      document.getElementById('globalSearchInput').value = '';
+      document.getElementById('globalSearchSection').classList.add('hidden');
+      document.getElementById('clearSearchBtn').classList.add('hidden');
+      currentSearchQuery = '';
     }
-  }
-  ctl.update();
-  R.render(sc,cam);
-})();
-</script></body></html>
+
+    function jumpToSpace(category) {
+      clearGlobalSearch();
+      switchTab('spaces');
+      selectedSpaceCategory = category;
+      renderSpaceCategoryFilters();
+      renderSpaceCards();
+    }
+
+    function jumpToQA(qNum) {
+      clearGlobalSearch();
+      switchTab('qa');
+      selectedQACategory = '全部';
+      renderQACategoryFilters();
+      renderQAList();
+      setTimeout(() => {
+        const el = document.getElementById(`qa-card-${qNum}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.add('ring-2', 'ring-brand-gold');
+          const body = el.querySelector('.qa-answer-body');
+          if (body) body.classList.remove('hidden');
+        }
+      }, 100);
+    }
+
+    // =========================================================================
+    // 5. SPACE & ITEM EXPLORER (TAB 2)
+    // =========================================================================
+    function renderSpaceCategoryFilters() {
+      const categories = ['全部', ...SPACE_ITEMS.map(i => i.category)];
+      const container = document.getElementById('spaceCategoryFilters');
+      container.innerHTML = categories.map(cat => {
+        const isActive = selectedSpaceCategory === cat;
+        return `
+          <button
+            onclick="selectSpaceCat('${cat}')"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition ${
+              isActive
+                ? 'bg-brand-dark text-white shadow-sm'
+                : 'bg-brand-cream text-stone-700 hover:bg-stone-200 border border-stone-200'
+            }"
+          >
+            ${cat}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectSpaceCat(cat) {
+      selectedSpaceCategory = cat;
+      renderSpaceCategoryFilters();
+      renderSpaceCards();
+    }
+
+    function renderSpaceCards() {
+      const filtered = selectedSpaceCategory === '全部'
+        ? SPACE_ITEMS
+        : SPACE_ITEMS.filter(i => i.category === selectedSpaceCategory);
+
+      const container = document.getElementById('spaceCardsContainer');
+      container.innerHTML = filtered.map(item => {
+        let badgeStyle = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+        if (item.badgeType === 'amber') badgeStyle = 'bg-amber-50 text-amber-800 border-amber-200';
+        if (item.badgeType === 'red') badgeStyle = 'bg-red-50 text-red-800 border-red-200';
+
+        return `
+          <div class="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden flex flex-col justify-between print-break-inside">
+            <div>
+              <!-- Card Header -->
+              <div class="p-5 bg-brand-cream/70 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs font-bold text-brand-gold">${item.category}</span>
+                  <h3 class="text-base sm:text-lg font-bold text-brand-dark mt-0.5">${item.title}</h3>
+                </div>
+                <span class="px-3 py-1 rounded-full text-xs font-semibold border ${badgeStyle}">
+                  ${item.badgeText}
+                </span>
+              </div>
+
+              <!-- Card Body -->
+              <div class="p-5 space-y-4 text-sm">
+                <!-- Green: Can Do -->
+                <div class="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3.5">
+                  <div class="font-bold text-emerald-900 mb-1.5 flex items-center gap-1.5">
+                    <span>🟢</span> 可以做什麼（開放選色或調整範圍）
+                  </div>
+                  <ul class="space-y-1.5 text-emerald-950 leading-relaxed">
+                    ${item.canDo.map(line => `<li class="flex items-start gap-2"><span class="text-emerald-600 font-bold">•</span><span>${line}</span></li>`).join('')}
+                  </ul>
+                </div>
+
+                <!-- Red: Cannot Do -->
+                <div class="rounded-xl bg-red-50/70 border border-red-200/80 p-3.5">
+                  <div class="font-bold text-red-900 mb-1.5 flex items-center gap-1.5">
+                    <span>🔴</span> 不能做什麼（限制與禁止事項）
+                  </div>
+                  <ul class="space-y-1.5 text-red-950 leading-relaxed">
+                    ${item.cannotDo.map(line => `<li class="flex items-start gap-2"><span class="text-red-600 font-bold">✕</span><span>${line}</span></li>`).join('')}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <!-- Plain Tip Footer -->
+            <div class="px-5 py-3.5 bg-brand-goldLight/60 border-t border-brand-gold/25 text-xs sm:text-sm text-brand-charcoal leading-relaxed">
+              <strong class="text-brand-dark">💡 給屋主的白話提醒：</strong>${item.plainTip}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 6. INTERACTIVE CHECKLIST & SUMMARY GENERATOR (TAB 3)
+    // =========================================================================
+    function renderChecklist() {
+      const container = document.getElementById('checklistContainer');
+      container.innerHTML = CHECKLIST_ITEMS.map(item => {
+        const isChecked = checkedItemIds.includes(item.id);
+        return `
+          <label class="block cursor-pointer rounded-xl border-2 p-4 transition ${
+            isChecked
+              ? 'border-brand-dark bg-brand-cream shadow-sm'
+              : 'border-stone-200 bg-white hover:border-brand-gold/60'
+          }">
+            <div class="flex items-start gap-3">
+              <input
+                type="checkbox"
+                class="mt-1 w-5 h-5 rounded text-brand-dark focus:ring-brand-gold cursor-pointer shrink-0"
+                ${isChecked ? 'checked' : ''}
+                onchange="toggleChecklistItem('${item.id}')"
+              />
+              <div class="flex-1">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span class="px-2 py-0.5 rounded bg-stone-200/80 text-stone-700 text-[11px] font-bold">${item.group}</span>
+                  ${item.exclusive ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">全聯禮券方案</span>' : ''}
+                </div>
+                <div class="font-bold text-sm sm:text-base text-brand-dark leading-snug">${item.label}</div>
+                <p class="text-xs text-stone-600 mt-1.5 leading-relaxed">💡 ${item.note}</p>
+              </div>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function toggleChecklistItem(id) {
+      const clickedItem = CHECKLIST_ITEMS.find(i => i.id === id);
+      if (checkedItemIds.includes(id)) {
+        checkedItemIds = checkedItemIds.filter(item => item !== id);
+      } else {
+        if (clickedItem && clickedItem.exclusive) {
+          // If choosing "No Modification", uncheck modification items
+          checkedItemIds = [id];
+        } else {
+          // If choosing a modification item, remove "No Modification"
+          checkedItemIds = checkedItemIds.filter(item => item !== 'no_change');
+          checkedItemIds.push(id);
+        }
+      }
+      localStorage.setItem('yuanli_siji_checklist', JSON.stringify(checkedItemIds));
+      renderChecklist();
+      updateSummaryPreview();
+    }
+
+    function resetChecklist() {
+      checkedItemIds = [];
+      localStorage.removeItem('yuanli_siji_checklist');
+      renderChecklist();
+      updateSummaryPreview();
+    }
+
+    function updateSummaryPreview() {
+      const badge = document.getElementById('selectedCountBadge');
+      const box = document.getElementById('summaryPreviewBox');
+      badge.textContent = `已選 ${checkedItemIds.length} 項`;
+
+      if (checkedItemIds.length === 0) {
+        box.innerHTML = `
+          <div class="p-4 rounded-xl bg-white/10 text-stone-200 text-xs sm:text-sm leading-relaxed">
+            👈 請在左側勾選您預計辦理的客變決定，系統將自動為您整理「與設計師／建商溝通重點」及「專屬提醒事項」。
+          </div>
+        `;
+        return;
+      }
+
+      const selectedObjects = CHECKLIST_ITEMS.filter(i => checkedItemIds.includes(i.id));
+      const isNoChange = checkedItemIds.includes('no_change');
+
+      box.innerHTML = `
+        <div class="p-3.5 rounded-xl bg-white/10 space-y-2">
+          <div class="text-xs font-bold text-brand-gold">【我的初步決定】</div>
+          <ul class="space-y-1.5 text-xs sm:text-sm text-white">
+            ${selectedObjects.map(obj => `<li class="flex items-start gap-2"><span class="text-brand-gold">✓</span><span>${obj.label}</span></li>`).join('')}
+          </ul>
+        </div>
+        <div class="p-3.5 rounded-xl bg-brand-gold/20 border border-brand-gold/40 space-y-1.5">
+          <div class="text-xs font-bold text-brand-gold">【給屋主的重點行動提醒】</div>
+          ${
+            isNoChange
+              ? `<p class="text-xs text-stone-100 leading-relaxed">• 您選擇了「無客變方案」：請於指定期限內簽認原設計圖說，完成後 1 個月內留意簡訊通知領取 <strong>5,000～10,000 元全聯禮券</strong>（依坪數），全屋享建商完整保固。</p>`
+              : `<p class="text-xs text-stone-100 leading-relaxed">• <strong>送圖死線：</strong>務必在客變約定日前 <strong>20 日</strong> 交出完整圖面。<br>• <strong>費用規則：</strong>追加連工帶料（10日內繳款）；追減退料不退工（交屋時退款），皆加 <strong>5% 營業稅</strong>。<br>• <strong>僅限一次：</strong>簽認圖說後不可再改，且變更項目無建商保固。</p>`
+          }
+        </div>
+      `;
+    }
+
+    function copySummaryText() {
+      const selectedObjects = CHECKLIST_ITEMS.filter(i => checkedItemIds.includes(i.id));
+      let text = '【元利四季莊園｜我的室內客變溝通備忘】\n';
+      if (selectedObjects.length === 0) {
+        text += '尚未勾選具體項目。\n';
+      } else {
+        selectedObjects.forEach((obj, idx) => {
+          text += `${idx + 1}. ${obj.label}\n   → 提醒：${obj.note}\n`;
+        });
+      }
+      text += '\n※ 重要規範提醒：客變僅限一次（約定日前20日交圖）、追加連工帶料10日內繳款、追減退料不退工交屋退款（外加5%營業稅）、不客變可領5,000~10,000元全聯禮券。';
+
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        const toast = document.getElementById('copyFeedbackToast');
+        toast.classList.remove('hidden');
+        setTimeout(() => toast.classList.add('hidden'), 3000);
+      } catch (err) {
+        console.error('Copy failed', err);
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // =========================================================================
+    // 7. Q&A SECTION (TAB 4 - ALL 39 Q&As)
+    // =========================================================================
+    function renderQACategoryFilters() {
+      const cats = ['全部', '流程與期限', '費用與退款', '保固與風險', '空間與工法', '裝潢與交屋'];
+      const container = document.getElementById('qaCategoryFilters');
+      container.innerHTML = cats.map(cat => {
+        const count = cat === '全部' ? QA_LIST.length : QA_LIST.filter(q => q.cat === cat).length;
+        const isActive = selectedQACategory === cat;
+        return `
+          <button
+            onclick="selectQACat('${cat}')"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition ${
+              isActive
+                ? 'bg-brand-dark text-white shadow-sm'
+                : 'bg-brand-cream text-stone-700 hover:bg-stone-200 border border-stone-200'
+            }"
+          >
+            ${cat} <span class="opacity-75 text-xs">(${count})</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectQACat(cat) {
+      selectedQACategory = cat;
+      renderQACategoryFilters();
+      renderQAList();
+    }
+
+    function renderQAList() {
+      const filtered = selectedQACategory === '全部'
+        ? QA_LIST
+        : QA_LIST.filter(q => q.cat === selectedQACategory);
+
+      const container = document.getElementById('qaListContainer');
+      container.innerHTML = filtered.map(item => `
+        <div id="qa-card-${item.qNum}" class="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden transition print-break-inside">
+          <button
+            onclick="toggleSingleQA('${item.qNum}')"
+            class="w-full text-left p-4 sm:p-5 flex items-start justify-between gap-3 hover:bg-brand-cream/50 transition"
+          >
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-lg bg-brand-dark text-brand-gold text-xs font-bold">${item.qNum}</span>
+                <span class="px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 text-xs font-medium">${item.cat}</span>
+                <span class="px-2.5 py-0.5 rounded-md bg-brand-goldLight text-brand-dark text-xs font-semibold border border-brand-gold/30">
+                  白話結論：${item.short}
+                </span>
+              </div>
+              <h3 class="text-sm sm:text-base font-bold text-brand-charcoal pt-0.5">${item.q}</h3>
+            </div>
+            <span class="text-stone-400 mt-1 shrink-0 text-xs font-medium no-print">展開原文 ▾</span>
+          </button>
+          <div class="qa-answer-body px-4 sm:px-5 pb-4 sm:pb-5 pt-2 border-t border-stone-100 bg-brand-cream/40 text-xs sm:text-sm text-stone-700 leading-relaxed">
+            <strong class="text-brand-dark">【說明書官方完整回答】</strong>${item.a}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleSingleQA(qNum) {
+      const card = document.getElementById(`qa-card-${qNum}`);
+      if (!card) return;
+      const body = card.querySelector('.qa-answer-body');
+      body.classList.toggle('hidden');
+    }
+
+    function toggleAllQA(expand) {
+      document.querySelectorAll('.qa-answer-body').forEach(body => {
+        if (expand) {
+          body.classList.remove('hidden');
+        } else {
+          body.classList.add('hidden');
+        }
+      });
+    }
+  </script>
+</body>
+</html>
